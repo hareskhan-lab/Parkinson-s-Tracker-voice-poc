@@ -15,9 +15,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
-        run: gradle assembleDebug
+      - name: Check persistent signing configuration
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          test -n "$SIGNING_KEYSTORE_BASE64" || { echo "::error::Configure SIGNING_KEYSTORE_BASE64 repository secret"; exit 1; }
+          test -n "$SIGNING_STORE_PASSWORD" || { echo "::error::Configure SIGNING_STORE_PASSWORD repository secret"; exit 1; }
+          test -n "$SIGNING_KEY_ALIAS" || { echo "::error::Configure SIGNING_KEY_ALIAS repository secret"; exit 1; }
+          test -n "$SIGNING_KEY_PASSWORD" || { echo "::error::Configure SIGNING_KEY_PASSWORD repository secret"; exit 1; }
+          printf '%s' "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/parkinson-signing.jks"
+          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/parkinson-signing.jks" >> "$GITHUB_ENV"
+          echo "SIGNING_STORE_PASSWORD=$SIGNING_STORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
+      - name: Build consistently signed APK
+        run: gradle assembleRelease
+      - name: Verify APK signature
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: ParkinsonVoicePOC-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: ParkinsonVoicePOC-signed
+          path: app/build/outputs/apk/release/app-release.apk
