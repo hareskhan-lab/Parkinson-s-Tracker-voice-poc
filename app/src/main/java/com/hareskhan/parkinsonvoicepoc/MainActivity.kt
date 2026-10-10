@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.webkit.*
+import androidx.webkit.WebViewAssetLoader
 import android.widget.*
 import android.view.ViewGroup
 import org.json.JSONObject
@@ -15,6 +16,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var status: TextView
     private lateinit var token: EditText
+    private val assetLoader by lazy { WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build() }
     private val endpoint = "https://parkinson-voice-api.hareskhan.workers.dev/session"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,15 +41,19 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
                         request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) &&
-                        request.origin.toString().startsWith("file://")) {
+                        request.origin.toString().startsWith("https://appassets.androidplatform.net")) {
                         request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
                     } else request.deny()
                 }
             }
         }
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
+                request?.url?.let { assetLoader.shouldInterceptRequest(it) }
+        }
         root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
-        web.loadUrl("file:///android_asset/voice.html")
+        web.loadUrl("https://appassets.androidplatform.net/assets/voice.html")
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
     }
