@@ -5,7 +5,6 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.webkit.*
-import androidx.webkit.WebViewAssetLoader
 import android.widget.*
 import android.view.ViewGroup
 import org.json.JSONObject
@@ -16,7 +15,6 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var status: TextView
     private lateinit var token: EditText
-    private val assetLoader by lazy { WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build() }
     private val endpoint = "https://parkinson-voice-api.hareskhan.workers.dev/session"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,7 +47,9 @@ class MainActivity : Activity() {
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
-                request?.url?.let { assetLoader.shouldInterceptRequest(it) }
+                request?.url?.takeIf { it.host == "appassets.androidplatform.net" && it.path == "/assets/voice.html" }?.let {
+                    WebResourceResponse("text/html", "UTF-8", assets.open("voice.html"))
+                }
         }
         root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
