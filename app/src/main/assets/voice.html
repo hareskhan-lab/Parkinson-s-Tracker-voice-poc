@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:17px system-ui;background:#f5f8fa;color:#193447;margin:14px}#avatar{text-align:center;font-size:76px}#state{text-align:center;font-weight:bold}#log{white-space:pre-wrap;border-radius:12px;background:white;padding:12px;min-height:90px}button{padding:14px;font-size:17px;width:100%;margin-top:10px}</style></head>
+<body><div id="avatar">🩺</div><div id="state">Ready</div><p>AI assistant, not a clinician. Use fictional medication information for testing.</p><audio id="remote" autoplay></audio><div id="log" aria-live="polite">Conversation appears here.</div><button onclick="stopVoice()">Stop conversation</button>
+<script>
+let pc, channel, stream;
+const state = document.getElementById('state'), log = document.getElementById('log');
+function note(message) { log.textContent += '\n' + message; }
+async function startVoice(secret) {
+ try {
+  stopVoice();
+  log.textContent = '';
+  state.textContent = 'Requesting microphone…';
+  stream = await navigator.mediaDevices.getUserMedia({audio:true});
+  pc = new RTCPeerConnection();
+  pc.ontrack = e => { document.getElementById('remote').srcObject = e.streams[0]; };
+  stream.getTracks().forEach(t => pc.addTrack(t,stream));
+  channel = pc.createDataChannel('oai-events');
+  channel.onopen = () => {state.textContent='Connected • speak naturally'; channel.send(JSON.stringify({type:'response.create',response:{instructions:'Greet the patient, explain this is a test, and ask what medication they took today. Ask one question at a time.'}}));};
+  channel.onmessage = e => {
+   try { const m=JSON.parse(e.data);
+    if(m.type==='conversation.item.input_audio_transcription.completed') note('You: '+m.transcript);
+    if(m.type==='response.audio_transcript.done'||m.type==='response.output_audio_transcript.done') note('Assistant: '+m.transcript);
+    if(m.type==='error') note('AI error: '+JSON.stringify(m.error));
+   } catch(_) {}
+  };
+  const offer=await pc.createOffer(); await pc.setLocalDescription(offer);
+  state.textContent='Connecting to OpenAI…';
+  const resp=await fetch('https://api.openai.com/v1/realtime/calls',{method:'POST',headers:{'Authorization':'Bearer '+secret,'Content-Type':'application/sdp'},body:offer.sdp});
+  if(!resp.ok) throw Error('Realtime connection failed: '+resp.status+' '+(await resp.text()).slice(0,250));
+  await pc.setRemoteDescription({type:'answer',sdp:await resp.text()});
+ } catch(err) {state.textContent='Connection failed';note(String(err));stopMedia();}
+}
+function stopMedia(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}if(pc){pc.close();pc=null;}}
+function stopVoice(){stopMedia();state.textContent='Stopped';}
+</script></body></html>
