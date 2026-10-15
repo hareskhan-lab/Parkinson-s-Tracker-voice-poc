@@ -2,15 +2,20 @@
 <style>body{font:17px system-ui;background:#f5f8fa;color:#193447;margin:14px}#avatar{text-align:center;font-size:76px}#state{text-align:center;font-weight:bold}#log{white-space:pre-wrap;border-radius:12px;background:white;padding:12px;min-height:90px}button{padding:14px;font-size:17px;width:100%;margin-top:10px}</style></head>
 <body><div id="avatar">🩺</div><div id="state">Ready</div><p>AI assistant, not a clinician. Use fictional medication information for testing.</p><audio id="remote" autoplay></audio><div id="log" aria-live="polite">Conversation appears here.</div><button onclick="stopVoice()">Stop conversation</button>
 <script>
-let pc, channel, stream;
+let pc, channel, stream, microphonePromise;
 const state = document.getElementById('state'), log = document.getElementById('log');
 function note(message) { log.textContent += '\n' + message; }
+async function prepareMicrophone() {
+ if (stream && stream.active) return stream;
+ if (!microphonePromise) microphonePromise = navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}).then(s => {stream=s;return s;}).catch(e => {microphonePromise=null;throw e;});
+ return microphonePromise;
+}
 async function startVoice(secret) {
  try {
-  stopVoice();
+  if(pc){pc.close();pc=null;}
   log.textContent = '';
   state.textContent = 'Requesting microphone…';
-  stream = await navigator.mediaDevices.getUserMedia({audio:true});
+  stream = await prepareMicrophone();
   pc = new RTCPeerConnection();
   pc.ontrack = e => { document.getElementById('remote').srcObject = e.streams[0]; };
   stream.getTracks().forEach(t => pc.addTrack(t,stream));
@@ -30,6 +35,6 @@ async function startVoice(secret) {
   await pc.setRemoteDescription({type:'answer',sdp:await resp.text()});
  } catch(err) {state.textContent='Connection failed';note(String(err));stopMedia();}
 }
-function stopMedia(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}if(pc){pc.close();pc=null;}}
+function stopMedia(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;microphonePromise=null;}if(pc){pc.close();pc=null;}}
 function stopVoice(){stopMedia();state.textContent='Stopped';}
 </script></body></html>
