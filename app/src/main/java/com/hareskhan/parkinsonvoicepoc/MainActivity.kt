@@ -29,7 +29,7 @@ class MainActivity : Activity() {
         root.addView(token)
         status = TextView(this).apply { text = "Use fictional information for testing." }
         root.addView(status)
-        root.addView(Button(this).apply { text = "Start AI voice conversation"; setOnClickListener { connect() } })
+        root.addView(Button(this).apply { text = "Start AI voice conversation"; setOnClickListener { prepareAndConnect() } })
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
@@ -56,6 +56,14 @@ class MainActivity : Activity() {
         web.loadUrl("https://appassets.androidplatform.net/assets/voice.html")
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+    }
+
+    private fun prepareAndConnect() {
+        status.text = "Checking microphone…"
+        web.evaluateJavascript("prepareMicrophone().then(() => 'ready').catch(e => 'error: ' + e.name + ': ' + e.message)") { result ->
+            if (result.contains("ready")) connect()
+            else status.text = "Microphone error: $result"
+        }
     }
 
     private fun connect() {
