@@ -1,4 +1,5 @@
 name: Build Android APK
+# Signing validation run after GitHub secrets configuration
 on:
   push:
     branches: [ main ]
