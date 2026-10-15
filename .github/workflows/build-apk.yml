@@ -1,5 +1,5 @@
 name: Build Android APK
-# Signing validation run after GitHub secrets configuration
+# Signing validation rerun after updated base64 keystore secret
 on:
   push:
     branches: [ main ]
