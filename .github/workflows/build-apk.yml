@@ -1,9 +1,13 @@
 name: Build Android APK
-# Signing validation rerun after updated base64 keystore secret
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-release-publish
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -41,3 +45,14 @@ jobs:
         with:
           name: ParkinsonVoicePOC-signed
           path: app/build/outputs/apk/release/app-release.apk
+      - name: Prepare predictable APK filename
+        run: cp app/build/outputs/apk/release/app-release.apk ParkinsonVoicePOC-latest.apk
+      - name: Publish latest signed APK to stable GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view android-latest >/dev/null 2>&1; then
+            gh release create android-latest --target "$GITHUB_SHA" --title "Android Latest Test Build" --notes "Automatically updated signed Android test APK. Install only from this project's trusted GitHub repository." --prerelease
+          fi
+          gh release upload android-latest ParkinsonVoicePOC-latest.apk --clobber
+          echo "Stable APK: https://github.com/$GITHUB_REPOSITORY/releases/download/android-latest/ParkinsonVoicePOC-latest.apk" >> "$GITHUB_STEP_SUMMARY"
