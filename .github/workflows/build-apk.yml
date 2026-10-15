@@ -10,6 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
+    env:
+      CLOUDFLARE_READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,3 +58,23 @@ jobs:
           fi
           gh release upload android-latest ParkinsonVoicePOC-latest.apk --clobber
           echo "Stable APK: https://github.com/$GITHUB_REPOSITORY/releases/download/android-latest/ParkinsonVoicePOC-latest.apk" >> "$GITHUB_STEP_SUMMARY"
+      - name: Prepare Cloudflare APK download site
+        run: |
+          mkdir -p public
+          cp ParkinsonVoicePOC-latest.apk public/ParkinsonVoicePOC-latest.apk
+          cat > public/index.html <<'HTML'
+          <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Parkinson Voice POC Android</title></head><body style="font:18px system-ui;max-width:580px;margin:12vh auto;padding:24px"><h1>Parkinson Voice POC</h1><p>Latest signed Android test build</p><p><a href="/ParkinsonVoicePOC-latest.apk" download>Download Android APK</a></p><small>Install only if you trust this project. For testing, not clinical use.</small></body></html>
+          HTML
+          printf '/ParkinsonVoicePOC-latest.apk\n  Content-Type: application/vnd.android.package-archive\n  Content-Disposition: attachment; filename="ParkinsonVoicePOC-latest.apk"\n' > public/_headers
+      - name: Publish APK automatically to Cloudflare Pages
+        if: ${{ env.CLOUDFLARE_READY == 'true' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes wrangler@4 pages project create parkinson-voice-downloads --production-branch main || true
+          npx --yes wrangler@4 pages deploy public --project-name parkinson-voice-downloads --branch main --commit-dirty=true
+          echo "Cloudflare download site: https://parkinson-voice-downloads.pages.dev" >> "$GITHUB_STEP_SUMMARY"
+      - name: Explain missing Cloudflare configuration
+        if: ${{ env.CLOUDFLARE_READY != 'true' }}
+        run: echo "::warning::Cloudflare APK publishing not configured. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets."
