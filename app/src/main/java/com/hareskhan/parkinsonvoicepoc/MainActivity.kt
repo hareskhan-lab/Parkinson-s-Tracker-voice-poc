@@ -1,6 +1,10 @@
 package com.hareskhan.parkinsonvoicepoc
 
 import android.Manifest
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.media.AudioFormat
+import android.os.Process
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -31,6 +35,7 @@ class MainActivity : Activity() {
         status = TextView(this).apply { text = "Use fictional information for testing." }
         root.addView(status)
         root.addView(Button(this).apply { text = "Start AI voice conversation"; setOnClickListener { prepareAndConnect() } })
+        root.addView(Button(this).apply { text = "Test native microphone"; setOnClickListener { testNativeMicrophone() } })
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
@@ -65,6 +70,40 @@ class MainActivity : Activity() {
         web.loadUrl("https://appassets.androidplatform.net/assets/voice.html")
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+    }
+
+    private fun testNativeMicrophone() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            status.text = "Native microphone: Android permission not granted"
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            return
+        }
+        status.text = "Testing native Android microphone…"
+        Thread {
+            var recorder: AudioRecord? = null
+            try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+                val sampleRate = 16000
+                val minBuffer = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                if (minBuffer <= 0) throw IllegalStateException("Invalid audio buffer size: $minBuffer")
+                recorder = AudioRecord(
+                    MediaRecorder.AudioSource.MIC, sampleRate, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, minBuffer * 2
+                )
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("AudioRecord failed to initialize")
+                recorder.startRecording()
+                if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("AudioRecord could not start")
+                val data = ShortArray(minBuffer / 2)
+                val samples = recorder.read(data, 0, data.size)
+                if (samples <= 0) throw IllegalStateException("AudioRecord read failed: $samples")
+                runOnUiThread { status.text = "Native microphone OK: captured $samples samples. WebView capture is the likely problem." }
+            } catch (e: Exception) {
+                runOnUiThread { status.text = "Native microphone failed: ${e.javaClass.simpleName}: ${e.message}" }
+            } finally {
+                try { recorder?.stop() } catch (_: Exception) {}
+                recorder?.release()
+            }
+        }.start()
     }
 
     private fun prepareAndConnect() {
