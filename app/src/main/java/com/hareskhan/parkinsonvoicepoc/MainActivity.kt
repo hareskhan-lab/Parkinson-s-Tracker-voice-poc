@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.webkit.*
+import android.webkit.JavascriptInterface
 import android.widget.*
 import android.view.ViewGroup
 import org.json.JSONObject
@@ -34,6 +35,14 @@ class MainActivity : Activity() {
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.mediaPlaybackRequiresUserGesture = false
+        web.addJavascriptInterface(object {
+            @JavascriptInterface fun onMicrophoneResult(result: String) {
+                runOnUiThread {
+                    if (result == "ready") connect()
+                    else status.text = "Microphone error: $result"
+                }
+            }
+        }, "AndroidVoice")
         web.webChromeClient = object : WebChromeClient() {
             override fun onPermissionRequest(request: PermissionRequest) {
                 runOnUiThread {
@@ -60,10 +69,7 @@ class MainActivity : Activity() {
 
     private fun prepareAndConnect() {
         status.text = "Checking microphone…"
-        web.evaluateJavascript("prepareMicrophone().then(() => 'ready').catch(e => 'error: ' + e.name + ': ' + e.message)") { result ->
-            if (result.contains("ready")) connect()
-            else status.text = "Microphone error: $result"
-        }
+        web.evaluateJavascript("prepareMicrophone().then(() => AndroidVoice.onMicrophoneResult('ready')).catch(e => AndroidVoice.onMicrophoneResult(e.name + ': ' + e.message))", null)
     }
 
     private fun connect() {
