@@ -39,7 +39,7 @@ jobs:
           echo "SIGNING_KEY_ALIAS=$SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "SIGNING_KEY_PASSWORD=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Build consistently signed APK
-        run: gradle assembleRelease
+        run: gradle testReleaseUnitTest assembleRelease
       - name: Verify APK signature
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
@@ -78,3 +78,4 @@ jobs:
       - name: Explain missing Cloudflare configuration
         if: ${{ env.CLOUDFLARE_READY != 'true' }}
         run: echo "::warning::Cloudflare APK publishing not configured. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets."
+

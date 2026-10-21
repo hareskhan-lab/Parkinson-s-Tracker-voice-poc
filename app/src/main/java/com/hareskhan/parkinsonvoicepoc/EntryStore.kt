@@ -77,17 +77,7 @@ class EntryStore(context: Context) {
         return (0 until array.length()).map { JSONObject(array.getJSONObject(it).toString()) }.reversed()
     }
     @Synchronized fun prepare(args: JSONObject): JSONObject {
-        val kind = args.optString("kind")
-        require(kind == "medication" || kind == "symptom") { "Choose medication or symptom." }
-        val previous = draft()
-        require(previous == null || previous.optString("kind") == kind) { "Save or discard the current draft before starting another entry." }
-        val draft = previous ?: JSONObject().put("id", UUID.randomUUID().toString()).put("kind", kind)
-            .put("created_at", System.currentTimeMillis())
-        for (field in fields.keys) if (args.has(field) && !args.isNull(field)) {
-            require(args.get(field) is String) { "Invalid text field." }
-            draft.put(field, args.getString(field).trim().take(2000))
-        }
-        draft.put("updated_at", System.currentTimeMillis())
+        val draft = EntryDraft.merge(args, draft())
         write(copy().put("draft", draft))
         return draft
     }
@@ -113,3 +103,4 @@ class EntryStore(context: Context) {
         write(next)
     }
 }
+

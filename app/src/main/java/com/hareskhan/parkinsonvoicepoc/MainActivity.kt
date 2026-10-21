@@ -272,8 +272,17 @@ class MainActivity : Activity() {
                     nativeVoice.entrySaved(draft)
                     status.text = "Saved to history on this phone."
                     refreshDraft()
-                } catch (e: IllegalArgumentException) { status.text = e.message }
-                catch (_: Exception) { status.text = "Could not save. Your draft remains available; please retry." }
+                } catch (e: IllegalArgumentException) {
+                    status.text = e.message
+                    android.app.AlertDialog.Builder(this@MainActivity).setTitle("Entry not saved")
+                        .setMessage(e.message).setPositiveButton("Review draft", null).show()
+                }
+                catch (_: Exception) {
+                    status.text = "Could not save. Your draft remains available; please retry."
+                    android.app.AlertDialog.Builder(this@MainActivity).setTitle("Entry not saved")
+                        .setMessage("Device storage could not be updated. Your draft remains available.")
+                        .setPositiveButton("Review draft", null).show()
+                }
             }
         })
         draftPanel.addView(Button(this).apply {
@@ -497,4 +506,5 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 }
+
 

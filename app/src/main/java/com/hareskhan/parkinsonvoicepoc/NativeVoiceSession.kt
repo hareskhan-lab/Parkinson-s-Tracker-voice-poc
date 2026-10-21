@@ -208,17 +208,13 @@ class NativeVoiceSession(
                     onLine("Assistant: " + event.optString("transcript"))
                 "input_audio_buffer.speech_started" -> onStatus("Listening…")
                 "input_audio_buffer.speech_stopped" -> onStatus("Responding…")
-                "response.function_call_arguments.done" -> {
-                    if (executeTool(event)) pendingToolOutput = true
-                }
                 "response.done" -> {
                     val response = event.optJSONObject("response")
                     val output = response?.optJSONArray("output") ?: JSONArray()
-                    var tools = pendingToolOutput
-                    pendingToolOutput = false
+                    var tools = false
                     for (i in 0 until output.length()) {
                         val item = output.optJSONObject(i) ?: continue
-                        if (item.optString("type") == "function_call") {
+                        if (response?.optString("status") == "completed" && item.optString("type") == "function_call") {
                             if (executeTool(item)) tools = true
                         }
                     }
@@ -242,8 +238,13 @@ class NativeVoiceSession(
         if (callId.isBlank() || !completedCalls.add(callId)) return false
         val result = try { onTool(item.optString("name"), JSONObject(item.optString("arguments", "{}"))) }
             catch (e: Exception) {
-                onLine("App: Draft could not be updated. Nothing was saved to history.")
-                JSONObject().put("status", "error").put("message", e.message ?: "Could not prepare the entry. Nothing was saved.")
+                val reason = if (e is IllegalArgumentException) e.message ?: "Invalid entry fields."
+                    else if (e is org.json.JSONException) "The assistant sent an invalid entry format."
+                    else "Device storage could not be updated."
+                onLine("App: Draft update failed: $reason Your existing draft is unchanged. Nothing was saved to history.")
+                JSONObject().put("status", "error").put("message", reason)
+                    .put("current_draft", entryContext().opt("draft") ?: JSONObject.NULL)
+                    .put("recovery", "This is an app/tool error, not a speech recognition error. Preserve confirmed details. Correct invalid tool arguments once; if storage fails, explain briefly and stop retrying. Never ask the user to repeat spelling or dose because of this error.")
             }
         if (result.optString("status") == "draft_ready_awaiting_user_review")
             onLine("App: Entry filled in below. Review it, correct anything, then tap Save Entry. It is not saved to history yet.")
@@ -269,7 +270,7 @@ class NativeVoiceSession(
         val props = JSONObject().put("kind", JSONObject().put("type", "string").put("enum", JSONArray(listOf("medication", "symptom"))))
         for ((field, label) in EntryStore.fields) props.put(field, JSONObject().put("type", "string").put("description", label))
         val tools = JSONArray().put(JSONObject().put("type", "function").put("name", "prepare_entry")
-            .put("description", "Fill or correct the editable draft from the user's report. This does not save to confirmed history. Call as soon as there is useful information, then let the user correct and tap Save. One draft at a time; new fields merge into current draft. Never invent missing details.")
+            .put("description", "Fill or correct the editable draft from the user's report. This does not save to confirmed history. Include kind on every call. All fields must be text strings; omit unknown fields. New fields merge into the current draft; unchanged fields should be omitted. Never invent missing details.")
             .put("parameters", JSONObject().put("type", "object").put("properties", props).put("required", JSONArray(listOf("kind"))).put("additionalProperties", false)))
             .put(JSONObject().put("type", "function").put("name", "remember_name")
                 .put("description", "Remember the name the user gives you on this phone.")
@@ -283,6 +284,13 @@ class NativeVoiceSession(
             As soon as the user reports ANY medication or symptom detail, call prepare_entry before asking another question.
             Missing optional fields can stay blank. If a word is unclear, ask only about that word, not the whole entry.
             Use prepare_entry to fill the form from information actually reported; update it when the user corrects you.
+            The user's latest explicit correction overrides old drafts, old conversation and transcription guesses.
+            A letter-by-letter medication spelling is authoritative. Once confirmed, use exactly that spelling; do not ask again or substitute another drug.
+            Never copy a medication name from an old draft when the user reports a different name. Ask one brief clarification if unsure.
+            A tool failure is NOT a recognition failure. Do not ask for spelling, dose, time, purpose or form again because a tool failed.
+            On invalid arguments, correct your tool call using already confirmed details once. On storage failure, explain briefly and stop retrying.
+            Never describe a correction as applied unless prepare_entry returned success. Describe only values in the returned entry.
+            Include kind on every prepare_entry call, including corrections. Send all field values as strings and omit unknown fields.
             A prepared draft is NOT a confirmed history entry. Say it is filled in and ask the user to review and tap Save.
             Only an App status confirming a successful Save establishes that an entry was saved to history.
             Never say you have saved anything based on conversation alone. Do not infer dose, frequency, severity, or medication names.
@@ -355,4 +363,5 @@ class NativeVoiceSession(
         override fun onSetFailure(error: String) {}
     }
 }
+
 
