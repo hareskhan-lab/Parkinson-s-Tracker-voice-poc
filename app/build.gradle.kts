@@ -9,8 +9,8 @@ android {
         applicationId = "com.hareskhan.parkinsonvoicepoc"
         minSdk = 26
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.6"
+        versionCode = 7
+        versionName = "0.7"
     }
     signingConfigs {
         create("persistent") {
@@ -38,3 +38,7 @@ android {
     }
 }
 
+
+dependencies {
+    implementation("io.github.webrtc-sdk:android:150.7871.01")
+}

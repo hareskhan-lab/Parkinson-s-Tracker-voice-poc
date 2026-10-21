@@ -31,6 +31,10 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var status: TextView
     private lateinit var token: EditText
+    private lateinit var nativeVoice: NativeVoiceSession
+    private var connectionAttempt = 0
+    private var connecting = false
+    private var diagnosticRunning = false
     private var savedToken: String? = null
     private val tokenFile by lazy { AtomicFile(File(noBackupFilesDir, "voice-access-token.enc")) }
     private val keyAlias = "parkinson_voice_access_token"
@@ -89,7 +93,7 @@ class MainActivity : Activity() {
                             savedToken = null
                             token.text.clear()
                             refreshCredentialUi()
-                            web.evaluateJavascript("stopVoice()", null)
+                            stopConversation()
                             status.text = "Saved access token removed from this phone."
                         } catch (_: Exception) {
                             status.text = "Could not remove the saved token. Please try again."
@@ -116,24 +120,18 @@ class MainActivity : Activity() {
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.settings.mediaPlaybackRequiresUserGesture = false
+        nativeVoice = NativeVoiceSession(applicationContext,
+            onStatus = { message -> runOnUiThread { if (!isDestroyed) status.text = message } },
+            onLine = { message -> runOnUiThread {
+                if (!isDestroyed) web.evaluateJavascript("note(${JSONObject.quote(message)})", null)
+            } })
         web.addJavascriptInterface(object {
-            @JavascriptInterface fun onMicrophoneResult(result: String) {
-                runOnUiThread {
-                    if (result == "ready") connect()
-                    else status.text = "Microphone error: $result"
-                }
+            @JavascriptInterface fun stopConversation() {
+                runOnUiThread { this@MainActivity.stopConversation() }
             }
         }, "AndroidVoice")
         web.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread {
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
-                        request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) &&
-                        request.origin.toString().startsWith("https://appassets.androidplatform.net")) {
-                        request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
-                    } else request.deny()
-                }
-            }
+            override fun onPermissionRequest(request: PermissionRequest) { request.deny() }
         }
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
@@ -149,11 +147,16 @@ class MainActivity : Activity() {
     }
 
     private fun testNativeMicrophone() {
+        if (connecting || diagnosticRunning) {
+            status.text = "Stop the conversation before running the microphone test."
+            return
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             status.text = "Native microphone: Android permission not granted"
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
             return
         }
+        diagnosticRunning = true
         status.text = "Testing native Android microphone…"
         Thread {
             var recorder: AudioRecord? = null
@@ -172,25 +175,35 @@ class MainActivity : Activity() {
                 val data = ShortArray(minBuffer / 2)
                 val samples = recorder.read(data, 0, data.size)
                 if (samples <= 0) throw IllegalStateException("AudioRecord read failed: $samples")
-                runOnUiThread { status.text = "Native microphone OK: captured $samples samples. WebView capture is the likely problem." }
+                runOnUiThread { status.text = "Native microphone OK: captured $samples samples." }
             } catch (e: Exception) {
                 runOnUiThread { status.text = "Native microphone failed: ${e.javaClass.simpleName}: ${e.message}" }
             } finally {
                 try { recorder?.stop() } catch (_: Exception) {}
                 recorder?.release()
+                runOnUiThread { diagnosticRunning = false }
             }
         }.start()
     }
 
     private fun prepareAndConnect() {
         if (savedToken.isNullOrBlank()) { status.text = "Enter your access token and tap Save access token first."; return }
-        status.text = "Checking microphone…"
-        web.evaluateJavascript("prepareMicrophone().then(() => AndroidVoice.onMicrophoneResult('ready')).catch(e => AndroidVoice.onMicrophoneResult(e.name + ': ' + e.message))", null)
+        if (diagnosticRunning) { status.text = "Wait for the microphone test to finish."; return }
+        if (connecting) { status.text = "A voice session is already starting or active. Tap Stop before restarting."; return }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            status.text = "Allow microphone access, then tap Start again."
+            return
+        }
+        connecting = true
+        web.evaluateJavascript("document.getElementById('log').textContent = ''", null)
+        connect()
     }
 
     private fun connect() {
         val secret = savedToken.orEmpty()
         if (secret.isBlank()) { status.text = "Enter the Cloudflare POC access token."; return }
+        val attempt = ++connectionAttempt
         status.text = "Creating temporary voice session…"
         Thread {
             try {
@@ -206,18 +219,25 @@ class MainActivity : Activity() {
                 val body = (if (code in 200..299) conn.inputStream else conn.errorStream)
                     .bufferedReader().use { it.readText() }
                 conn.disconnect()
-                if (code !in 200..299) throw Exception("Session request failed (HTTP $code): $body")
+                if (code !in 200..299) throw Exception("Session request failed (HTTP $code). Check the saved token or retry.")
                 val response = JSONObject(body)
                 val ephemeral = response.optString("value").ifBlank {
                     response.optJSONObject("client_secret")?.optString("value") ?: ""
                 }
                 if (ephemeral.isBlank()) throw Exception("Session response did not contain a client secret")
                 runOnUiThread {
-                    status.text = "Connecting microphone and AI…"
-                    web.evaluateJavascript("startVoice(${JSONObject.quote(ephemeral)})", null)
+                    if (attempt == connectionAttempt && !isDestroyed) {
+                        status.text = "Starting native Android audio…"
+                        nativeVoice.start(ephemeral)
+                    }
                 }
             } catch (e: Exception) {
-                runOnUiThread { status.text = e.message ?: "Connection failed" }
+                runOnUiThread {
+                    if (attempt == connectionAttempt && !isDestroyed) {
+                        connecting = false
+                        status.text = e.message ?: "Connection failed"
+                    }
+                }
             }
         }.start()
     }
@@ -262,5 +282,22 @@ class MainActivity : Activity() {
             .takeIf { it.isNotBlank() }
     }
 
-    override fun onDestroy() { web.destroy(); super.onDestroy() }
+    private fun stopConversation() {
+        ++connectionAttempt
+        connecting = false
+        nativeVoice.stop()
+        status.text = "Stopped"
+    }
+
+    override fun onStop() {
+        if (::nativeVoice.isInitialized) stopConversation()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        ++connectionAttempt
+        if (::nativeVoice.isInitialized) nativeVoice.dispose()
+        web.destroy()
+        super.onDestroy()
+    }
 }
