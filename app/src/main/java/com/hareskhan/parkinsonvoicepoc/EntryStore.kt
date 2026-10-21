@@ -57,6 +57,19 @@ class EntryStore(context: Context) {
     }
     private fun copy() = JSONObject(data.toString())
     @Synchronized fun name(): String = data.optString("name")
+    @Synchronized fun conversation(): List<String> {
+        val rows = data.optJSONArray("conversation") ?: JSONArray()
+        return (0 until rows.length()).map { rows.getString(it) }
+    }
+    @Synchronized fun appendConversation(line: String) {
+        val rows = JSONArray()
+        for (item in (conversation() + line.take(6000)).takeLast(200)) rows.put(item)
+        write(copy().put("conversation", rows))
+    }
+    @Synchronized fun voiceContext(): JSONObject = JSONObject()
+        .put("draft", draft() ?: JSONObject.NULL)
+        .put("recent_saved_entries", JSONArray(entries().take(10)))
+        .put("recent_conversation", JSONArray(conversation().takeLast(12)))
     @Synchronized fun setName(name: String) { write(copy().put("name", name.trim().take(80))) }
     @Synchronized fun draft(): JSONObject? = data.optJSONObject("draft")?.let { JSONObject(it.toString()) }
     @Synchronized fun entries(): List<JSONObject> {

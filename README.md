@@ -1,8 +1,13 @@
-# Parkinson’s Tracker — Android 0.9
+# Parkinson’s Tracker — Android 0.10
 
 Voice-first medication and symptom logging, extending the verified native Android WebRTC voice prototype.
 
 ## Implemented
+- Native, selectable scrolling conversation text, retained with the encrypted records across restarts (last 200 completed lines).
+- User transcription enabled; longer 1.8-second pauses before ending a speech turn.
+- Existing draft, ten recent saved entries and twelve recent conversation lines supplied to new voice sessions.
+- Tool calls handled on completed function arguments with response-completion fallback and call-ID deduplication.
+- Visible draft/error messages and an app-generated save receipt after local storage succeeds.
 - Large buttons for talking, medication logging, symptom logging, stopping, and history.
 - Agent prepares an editable draft through `prepare_entry`; user can correct fields by voice or touch.
 - Only the user’s Save action confirms a draft into history. Preparing a draft does not confirm an entry.
@@ -14,7 +19,7 @@ Voice-first medication and symptom logging, extending the verified native Androi
 Voice conversation and entry context are processed by the existing OpenAI-backed session service. Device-local storage is not an offline voice service. This is a test prototype, not a clinical system.
 
 ## Build
-GitHub Actions builds and verifies the release APK using the existing persistent signing configuration. Application ID is unchanged; versionCode is 9 and versionName is 0.9. Install as an update without uninstalling.
+GitHub Actions builds and verifies the release APK using the existing persistent signing configuration. Application ID is unchanged; versionCode is 10 and versionName is 0.10. Install as an update without uninstalling.
 
 ## Required Fold 6 acceptance checks
 1. Update from 0.8; existing access token still works without re-entry.
@@ -24,5 +29,9 @@ GitHub Actions builds and verifies the release APK using the existing persistent
 5. Create a symptom draft, leave without saving, reopen, and verify the draft is retained separately from history.
 6. Ask for a reminder; verify the assistant explains reminders are unavailable and does not claim an alarm exists.
 7. Deny microphone permission or interrupt the network; verify saved history remains accessible.
+8. Pause within a sentence; verify it is captured as one turn. Stop/restart and reopen the app: transcript and draft must remain visible.
+9. Confirm a tool call produces one draft update, without duplicate entries or repeated continuation responses.
+
+Scheduled doses, actual dose times, and entry creation times must remain distinct in the next reminder milestone. Reminders are not implemented in 0.10.
 
 Compilation and APK signature verification do not establish that these device acceptance checks passed. Usage measurement and pricing are a subsequent milestone. iOS has not been updated by this Android change.

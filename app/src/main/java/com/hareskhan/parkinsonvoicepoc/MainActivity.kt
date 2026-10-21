@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var records: EntryStore
     private lateinit var draftPanel: LinearLayout
     private lateinit var historyButton: Button
+    private lateinit var conversationText: TextView
+    private lateinit var conversationScroll: ScrollView
     private var voicePurpose = ""
     private var connectionAttempt = 0
     private var connecting = false
@@ -59,6 +61,11 @@ class MainActivity : Activity() {
         }
         autoGreetingPending = savedInstanceState?.getBoolean("autoGreetingPending", true) ?: true
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18,18,18,18) }
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            view.setPadding(18 + insets.systemWindowInsetLeft, 18 + insets.systemWindowInsetTop,
+                18 + insets.systemWindowInsetRight, 18 + insets.systemWindowInsetBottom)
+            insets
+        }
         root.addView(TextView(this).apply { text = "Parkinson’s Tracker"; textSize = 26f })
         root.addView(TextView(this).apply { text = "Tell your assistant. Review and correct. Save."; textSize = 17f })
         token = EditText(this).apply {
@@ -142,6 +149,16 @@ class MainActivity : Activity() {
             setOnClickListener { stopConversation() } })
         historyButton = Button(this).apply { textSize = 20f; minHeight = 64; setOnClickListener { showHistory() } }
         root.addView(historyButton)
+        root.addView(TextView(this).apply { text = "Conversation"; textSize = 21f })
+        conversationText = TextView(this).apply {
+            textSize = 20f
+            setTextIsSelectable(true)
+            setPadding(16, 16, 16, 16)
+            text = records.conversation().joinToString("\n\n").ifBlank { "Your conversation will appear here." }
+        }
+        conversationScroll = ScrollView(this).apply { addView(conversationText) }
+        root.addView(conversationScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            (260 * resources.displayMetrics.density).toInt()))
         draftPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(draftPanel)
         refreshDraft()
@@ -152,7 +169,16 @@ class MainActivity : Activity() {
         nativeVoice = NativeVoiceSession(applicationContext,
             onStatus = { message -> runOnUiThread { if (!isDestroyed) status.text = message } },
             onLine = { message -> runOnUiThread {
-                if (!isDestroyed) web.evaluateJavascript("note(${JSONObject.quote(message)})", null)
+                if (!isDestroyed) {
+                    try {
+                        records.appendConversation(message)
+                        conversationText.text = records.conversation().joinToString("\n\n")
+                    } catch (_: Exception) {
+                        conversationText.append("\n\n" + message)
+                        status.text = "Conversation shown, but could not be kept on this phone."
+                    }
+                    conversationScroll.post { conversationScroll.fullScroll(View.FOCUS_DOWN) }
+                }
             } },
             onTool = { name, arguments ->
                 when (name) {
@@ -163,14 +189,17 @@ class MainActivity : Activity() {
                         JSONObject().put("status", "name_saved")
                     }
                     "prepare_entry" -> {
-                        val prepared = records.prepare(arguments)
+                        val prepared = try { records.prepare(arguments) } catch (e: Exception) {
+                            runOnUiThread { if (!isDestroyed) status.text = "Draft not updated: " + (e.message ?: "Please retry.") }
+                            throw e
+                        }
                         runOnUiThread { if (!isDestroyed) refreshDraft() }
                         JSONObject().put("status", "draft_ready_awaiting_user_review")
                             .put("entry", prepared).put("message", "Fields filled in. The user can correct them and tap Save; NOT saved to confirmed history yet.")
                     }
                     else -> JSONObject().put("status", "unsupported_tool")
                 }
-            }, userName = { records.name() })
+            }, userName = { records.name() }, entryContext = { records.voiceContext() })
         web.addJavascriptInterface(object {
             @JavascriptInterface fun stopConversation() {
                 runOnUiThread { this@MainActivity.stopConversation() }
@@ -189,8 +218,7 @@ class MainActivity : Activity() {
                     WebResourceResponse("text/html", "UTF-8", assets.open("voice.html"))
                 }
         }
-        root.addView(TextView(this).apply { text = "Conversation"; textSize = 19f })
-        root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (220 * resources.displayMetrics.density).toInt()))
+        // The WebView is retained only for launch readiness; conversation text is native and readable.
         setContentView(ScrollView(this).apply { addView(root) })
         web.loadUrl("https://appassets.androidplatform.net/assets/voice.html")
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
@@ -346,7 +374,7 @@ class MainActivity : Activity() {
             return
         }
         connecting = true
-        web.evaluateJavascript("document.getElementById('log').textContent = ''", null)
+        // Keep the conversation visible across Stop / Start and process restarts.
         connect()
     }
 
