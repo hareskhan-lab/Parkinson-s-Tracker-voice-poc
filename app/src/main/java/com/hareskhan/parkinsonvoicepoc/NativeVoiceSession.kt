@@ -114,7 +114,7 @@ class NativeVoiceSession(
                                 onStatus("Connected • speak naturally")
                                 val greeting = JSONObject().put("type", "response.create").put("response",
                                     JSONObject().put("instructions",
-                                        "Greet the user, explain this is an AI test using fictional medication information, and ask what medication they took today. Ask one question at a time. Do not recommend medication changes."))
+                                        "For your opening turn, say only: Hello! I'm your AI assistant. What's your name? Then wait for their answer. This is a test using fictional medication information. Ask one question at a time and do not recommend medication changes."))
                                 events.send(DataChannel.Buffer(
                                     ByteBuffer.wrap(greeting.toString().toByteArray(Charsets.UTF_8)), false))
                             }
