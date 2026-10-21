@@ -15,11 +15,25 @@ import android.view.ViewGroup
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import android.util.Base64
+import android.view.View
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var status: TextView
     private lateinit var token: EditText
+    private var savedToken: String? = null
+    private val tokenFile by lazy { AtomicFile(File(noBackupFilesDir, "voice-access-token.enc")) }
+    private val keyAlias = "parkinson_voice_access_token"
     private val endpoint = "https://parkinson-voice-api.hareskhan.workers.dev/session"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,13 +41,75 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18,18,18,18) }
         root.addView(TextView(this).apply { text = "Parkinson Voice POC • AI Care Assistant"; textSize = 22f })
         token = EditText(this).apply {
-            hint = "POC access token (not stored)"
+            hint = "Enter access token once"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
-        root.addView(token)
+        val credentialPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        credentialPanel.addView(token)
+        val credentialSummary = TextView(this)
+        val manageToken = Button(this).apply { text = "Change or remove saved token" }
+        fun refreshCredentialUi() {
+            val hasSavedToken = !savedToken.isNullOrBlank()
+            credentialPanel.visibility = if (hasSavedToken) View.GONE else View.VISIBLE
+            credentialSummary.text = if (hasSavedToken) "Access token saved securely on this phone." else "Save your access token once to use it automatically."
+            manageToken.visibility = if (hasSavedToken) View.VISIBLE else View.GONE
+        }
+        credentialPanel.addView(Button(this).apply {
+            text = "Save access token"
+            setOnClickListener {
+                val value = token.text.toString().trim()
+                if (value.isBlank()) {
+                    status.text = "Enter an access token first."
+                } else {
+                    try {
+                        saveAccessToken(value)
+                        savedToken = value
+                        token.text.clear()
+                        refreshCredentialUi()
+                        status.text = "Access token saved. You can start a voice conversation."
+                    } catch (_: Exception) {
+                        status.text = "Could not save the token securely. Please try again."
+                    }
+                }
+            }
+        })
+        manageToken.setOnClickListener {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Saved access token")
+                .setItems(arrayOf("Replace token", "Remove token")) { _, which ->
+                    if (which == 0) {
+                        token.text.clear()
+                        credentialPanel.visibility = View.VISIBLE
+                        token.requestFocus()
+                        status.text = "Enter a replacement and tap Save access token."
+                    } else {
+                        try {
+                            tokenFile.delete()
+                            savedToken = null
+                            token.text.clear()
+                            refreshCredentialUi()
+                            web.evaluateJavascript("stopVoice()", null)
+                            status.text = "Saved access token removed from this phone."
+                        } catch (_: Exception) {
+                            status.text = "Could not remove the saved token. Please try again."
+                        }
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        root.addView(credentialSummary)
+        root.addView(credentialPanel)
+        root.addView(manageToken)
         status = TextView(this).apply { text = "Use fictional information for testing." }
         root.addView(status)
+        try {
+            savedToken = readAccessToken()
+        } catch (_: Exception) {
+            status.text = "Saved token could not be opened. Enter and save it again."
+        }
+        refreshCredentialUi()
         root.addView(Button(this).apply { text = "Start AI voice conversation"; setOnClickListener { prepareAndConnect() } })
         root.addView(Button(this).apply { text = "Test native microphone"; setOnClickListener { testNativeMicrophone() } })
         web = WebView(this)
@@ -107,12 +183,13 @@ class MainActivity : Activity() {
     }
 
     private fun prepareAndConnect() {
+        if (savedToken.isNullOrBlank()) { status.text = "Enter your access token and tap Save access token first."; return }
         status.text = "Checking microphone…"
         web.evaluateJavascript("prepareMicrophone().then(() => AndroidVoice.onMicrophoneResult('ready')).catch(e => AndroidVoice.onMicrophoneResult(e.name + ': ' + e.message))", null)
     }
 
     private fun connect() {
-        val secret = token.text.toString().trim()
+        val secret = savedToken.orEmpty()
         if (secret.isBlank()) { status.text = "Enter the Cloudflare POC access token."; return }
         status.text = "Creating temporary voice session…"
         Thread {
@@ -143,6 +220,46 @@ class MainActivity : Activity() {
                 runOnUiThread { status.text = e.message ?: "Connection failed" }
             }
         }.start()
+    }
+
+    private fun tokenKey(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(keyAlias, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(keyAlias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build())
+        }.generateKey()
+    }
+
+    private fun saveAccessToken(value: String) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, tokenKey())
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val payload = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + "\n" +
+            Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        val output = tokenFile.startWrite()
+        try {
+            output.write(payload.toByteArray(Charsets.UTF_8))
+            tokenFile.finishWrite(output)
+        } catch (e: Exception) {
+            tokenFile.failWrite(output)
+            throw e
+        }
+    }
+
+    private fun readAccessToken(): String? {
+        val payload = try {
+            tokenFile.openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (_: java.io.FileNotFoundException) { return null }
+        val parts = payload.split('\n')
+        require(parts.size == 2) { "Invalid saved token" }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, tokenKey(),
+            GCMParameterSpec(128, Base64.decode(parts[0], Base64.NO_WRAP)))
+        return String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), Charsets.UTF_8)
+            .takeIf { it.isNotBlank() }
     }
 
     override fun onDestroy() { web.destroy(); super.onDestroy() }
