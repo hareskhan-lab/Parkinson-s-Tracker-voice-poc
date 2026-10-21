@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private var connectionAttempt = 0
     private var connecting = false
     private var diagnosticRunning = false
+    private var pageReady = false
+    private var autoGreetingPending = true
     private var savedToken: String? = null
     private val tokenFile by lazy { AtomicFile(File(noBackupFilesDir, "voice-access-token.enc")) }
     private val keyAlias = "parkinson_voice_access_token"
@@ -42,6 +44,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        autoGreetingPending = savedInstanceState?.getBoolean("autoGreetingPending", true) ?: true
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18,18,18,18) }
         root.addView(TextView(this).apply { text = "Parkinson Voice POC • AI Care Assistant"; textSize = 22f })
         token = EditText(this).apply {
@@ -134,6 +137,10 @@ class MainActivity : Activity() {
             override fun onPermissionRequest(request: PermissionRequest) { request.deny() }
         }
         web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                pageReady = true
+                greetOnLaunchIfReady()
+            }
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
                 request?.url?.takeIf { it.host == "appassets.androidplatform.net" && it.path == "/assets/voice.html" }?.let {
                     WebResourceResponse("text/html", "UTF-8", assets.open("voice.html"))
@@ -187,6 +194,7 @@ class MainActivity : Activity() {
     }
 
     private fun prepareAndConnect() {
+        autoGreetingPending = false
         if (savedToken.isNullOrBlank()) { status.text = "Enter your access token and tap Save access token first."; return }
         if (diagnosticRunning) { status.text = "Wait for the microphone test to finish."; return }
         if (connecting) { status.text = "A voice session is already starting or active. Tap Stop before restarting."; return }
@@ -242,6 +250,23 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun greetOnLaunchIfReady() {
+        if (!autoGreetingPending || !pageReady || savedToken.isNullOrBlank() || isDestroyed) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        prepareAndConnect()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 1 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            greetOnLaunchIfReady()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("autoGreetingPending", autoGreetingPending)
+        super.onSaveInstanceState(outState)
+    }
+
     private fun tokenKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(keyAlias, null) as? SecretKey)?.let { return it }
@@ -283,6 +308,7 @@ class MainActivity : Activity() {
     }
 
     private fun stopConversation() {
+        autoGreetingPending = false
         ++connectionAttempt
         connecting = false
         nativeVoice.stop()
