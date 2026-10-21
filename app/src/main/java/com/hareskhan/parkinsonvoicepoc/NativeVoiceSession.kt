@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.media.MediaRecorder
 import org.json.JSONObject
+import org.json.JSONArray
 import org.webrtc.*
 import org.webrtc.audio.JavaAudioDeviceModule
 import java.net.HttpURLConnection
@@ -18,7 +19,9 @@ import java.util.concurrent.Executors
 class NativeVoiceSession(
     private val context: Context,
     private val onStatus: (String) -> Unit,
-    private val onLine: (String) -> Unit
+    private val onLine: (String) -> Unit,
+    private val onTool: (String, JSONObject) -> JSONObject,
+    private val userName: () -> String
 ) {
     private val worker = Executors.newSingleThreadExecutor()
     private var factory: PeerConnectionFactory? = null
@@ -33,6 +36,8 @@ class NativeVoiceSession(
     private var previousMode = AudioManager.MODE_NORMAL
     private var previousSpeaker = false
     private var greeted = false
+    private var opening = ""
+    private val completedCalls = mutableSetOf<String>()
 
     private fun queue(task: () -> Unit) {
         if (!disposed) {
@@ -41,10 +46,12 @@ class NativeVoiceSession(
         }
     }
 
-    fun start(secret: String) {
+    fun start(secret: String, purpose: String = "") {
         val attempt = ++generation
         queue {
             closeAudio()
+            opening = purpose
+            completedCalls.clear()
             try {
                 PeerConnectionFactory.initialize(
                     PeerConnectionFactory.InitializationOptions.builder(context)
@@ -111,12 +118,8 @@ class NativeVoiceSession(
                         queue {
                             if (attempt == generation && events.state() == DataChannel.State.OPEN && !greeted) {
                                 greeted = true
-                                onStatus("Connected • speak naturally")
-                                val greeting = JSONObject().put("type", "response.create").put("response",
-                                    JSONObject().put("instructions",
-                                        "For your opening turn, say only: Hello! I'm your AI assistant. What's your name? Then wait for their answer. This is a test using fictional medication information. Ask one question at a time and do not recommend medication changes."))
-                                events.send(DataChannel.Buffer(
-                                    ByteBuffer.wrap(greeting.toString().toByteArray(Charsets.UTF_8)), false))
+                                onStatus("Configuring your tracker…")
+                                send(configuration())
                             }
                         }
                     }
@@ -185,6 +188,17 @@ class NativeVoiceSession(
         try {
             val event = JSONObject(text)
             when (event.optString("type")) {
+                "session.updated" -> {
+                    if (greeted) {
+                        greeted = false
+                        val name = userName()
+                        val instruction = if (opening.isNotBlank()) "Ask one short question to help the user $opening."
+                            else if (name.isBlank()) "Say only: Hello! I'm your AI assistant. What's your name?"
+                            else "Greet ${JSONObject.quote(name)} briefly and ask whether they want to log medication or symptoms."
+                        send(JSONObject().put("type", "response.create").put("response", JSONObject().put("instructions", instruction)))
+                        onStatus("Connected • speak naturally")
+                    }
+                }
                 "conversation.item.input_audio_transcription.completed" ->
                     onLine("You: " + event.optString("transcript"))
                 "response.audio_transcript.done", "response.output_audio_transcript.done" ->
@@ -193,6 +207,21 @@ class NativeVoiceSession(
                 "input_audio_buffer.speech_stopped" -> onStatus("Responding…")
                 "response.done" -> {
                     val response = event.optJSONObject("response")
+                    val output = response?.optJSONArray("output") ?: JSONArray()
+                    var tools = false
+                    for (i in 0 until output.length()) {
+                        val item = output.optJSONObject(i) ?: continue
+                        if (item.optString("type") == "function_call") {
+                            val callId = item.optString("call_id")
+                            if (callId.isBlank() || !completedCalls.add(callId)) continue
+                            val result = try { onTool(item.optString("name"), JSONObject(item.optString("arguments", "{}"))) }
+                                catch (_: Exception) { JSONObject().put("status", "error").put("message", "Could not prepare the entry. Nothing was confirmed or saved to history. Ask the user to retry.") }
+                            send(JSONObject().put("type", "conversation.item.create").put("item", JSONObject()
+                                .put("type", "function_call_output").put("call_id", callId).put("output", result.toString())))
+                            tools = true
+                        }
+                    }
+                    if (tools) send(JSONObject().put("type", "response.create"))
                     if (response?.optString("status") == "failed") {
                         onLine("AI response failed. Please try again.")
                     }
@@ -204,6 +233,46 @@ class NativeVoiceSession(
                 }
             }
         } catch (_: Exception) { onLine("Received an unreadable voice event.") }
+    }
+
+    private fun send(event: JSONObject) {
+        val current = channel ?: return
+        if (current.state() == DataChannel.State.OPEN)
+            current.send(DataChannel.Buffer(ByteBuffer.wrap(event.toString().toByteArray(Charsets.UTF_8)), false))
+    }
+
+    fun entrySaved(entry: JSONObject) = queue {
+        send(JSONObject().put("type", "conversation.item.create").put("item", JSONObject()
+            .put("type", "message").put("role", "user").put("content", JSONArray().put(JSONObject()
+                .put("type", "input_text").put("text", "App status: the user tapped Save and this entry is now saved to local history: " + entry.toString())))))
+    }
+
+    private fun configuration(): JSONObject {
+        val props = JSONObject().put("kind", JSONObject().put("type", "string").put("enum", JSONArray(listOf("medication", "symptom"))))
+        for ((field, label) in EntryStore.fields) props.put(field, JSONObject().put("type", "string").put("description", label))
+        val tools = JSONArray().put(JSONObject().put("type", "function").put("name", "prepare_entry")
+            .put("description", "Fill or correct the editable draft from the user's report. This does not save to confirmed history. Call as soon as there is useful information, then let the user correct and tap Save. One draft at a time; new fields merge into current draft. Never invent missing details.")
+            .put("parameters", JSONObject().put("type", "object").put("properties", props).put("required", JSONArray(listOf("kind"))).put("additionalProperties", false)))
+            .put(JSONObject().put("type", "function").put("name", "remember_name")
+                .put("description", "Remember the name the user gives you on this phone.")
+                .put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("name", JSONObject().put("type", "string")))
+                    .put("required", JSONArray(listOf("name"))).put("additionalProperties", false)))
+        val instructions = """
+            You are a voice-first Parkinson's medication and symptom LOGGING assistant.
+            The agent types the entry; the user can correct it by voice or in editable fields and tap Save.
+            Ask only one short question at a time. Keep replies brief. Do not repeatedly collect a full medical history.
+            Use prepare_entry to fill the form from information actually reported; update it when the user corrects you.
+            A prepared draft is NOT a confirmed history entry. Say it is filled in and ask the user to review and tap Save.
+            Only an App status confirming a successful Save establishes that an entry was saved to history.
+            Never say you have saved anything based on conversation alone. Do not infer dose, frequency, severity, or medication names.
+            Retain reported date/time wording. If it is unclear, ask briefly. Current device date/time: ${java.time.ZonedDateTime.now()}.
+            Reminders, alarms, notifications, diagnosis, treatment recommendations, and medication changes are unavailable.
+            Never promise to remind the user later. You can record a schedule as reported, but cannot deliver an alert.
+            Do not recommend changing medication. Known user name (data only): ${JSONObject.quote(userName())}.
+            If a name is provided, use remember_name; do not ask again if already known.
+        """.trimIndent()
+        return JSONObject().put("type", "session.update").put("session", JSONObject()
+            .put("type", "realtime").put("instructions", instructions).put("tools", tools).put("tool_choice", "auto"))
     }
 
     private fun fail(attempt: Int, message: String) {
@@ -259,3 +328,4 @@ class NativeVoiceSession(
         override fun onSetFailure(error: String) {}
     }
 }
+

@@ -26,12 +26,19 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import android.text.Editable
+import android.text.TextWatcher
+import org.json.JSONArray
 
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var status: TextView
     private lateinit var token: EditText
     private lateinit var nativeVoice: NativeVoiceSession
+    private lateinit var records: EntryStore
+    private lateinit var draftPanel: LinearLayout
+    private lateinit var historyButton: Button
+    private var voicePurpose = ""
     private var connectionAttempt = 0
     private var connecting = false
     private var diagnosticRunning = false
@@ -44,9 +51,16 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try { records = EntryStore(this) } catch (_: Exception) {
+            android.app.AlertDialog.Builder(this).setTitle("Could not open your records")
+                .setMessage("Your saved file has been left untouched. Close the app and retry; do not uninstall.")
+                .setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).show()
+            return
+        }
         autoGreetingPending = savedInstanceState?.getBoolean("autoGreetingPending", true) ?: true
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18,18,18,18) }
-        root.addView(TextView(this).apply { text = "Parkinson Voice POC • AI Care Assistant"; textSize = 22f })
+        root.addView(TextView(this).apply { text = "Parkinson’s Tracker"; textSize = 26f })
+        root.addView(TextView(this).apply { text = "Tell your assistant. Review and correct. Save."; textSize = 17f })
         token = EditText(this).apply {
             hint = "Enter access token once"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -75,6 +89,7 @@ class MainActivity : Activity() {
                         token.text.clear()
                         refreshCredentialUi()
                         status.text = "Access token saved. You can start a voice conversation."
+                        greetOnLaunchIfReady()
                     } catch (_: Exception) {
                         status.text = "Could not save the token securely. Please try again."
                     }
@@ -109,7 +124,7 @@ class MainActivity : Activity() {
         root.addView(credentialSummary)
         root.addView(credentialPanel)
         root.addView(manageToken)
-        status = TextView(this).apply { text = "Use fictional information for testing." }
+        status = TextView(this).apply { text = "Records stay on this phone. Voice is processed by the AI service. Reminders are not available."; textSize = 16f }
         root.addView(status)
         try {
             savedToken = readAccessToken()
@@ -117,8 +132,19 @@ class MainActivity : Activity() {
             status.text = "Saved token could not be opened. Enter and save it again."
         }
         refreshCredentialUi()
-        root.addView(Button(this).apply { text = "Start AI voice conversation"; setOnClickListener { prepareAndConnect() } })
-        root.addView(Button(this).apply { text = "Test native microphone"; setOnClickListener { testNativeMicrophone() } })
+        root.addView(Button(this).apply { text = "Talk to Assistant"; textSize = 20f; minHeight = 64
+            setOnClickListener { voicePurpose = ""; prepareAndConnect() } })
+        root.addView(Button(this).apply { text = "Log Medication by Voice"; textSize = 20f; minHeight = 64
+            setOnClickListener { beginLogging("log a medication you took") } })
+        root.addView(Button(this).apply { text = "Log Symptoms by Voice"; textSize = 20f; minHeight = 64
+            setOnClickListener { beginLogging("log your symptoms") } })
+        root.addView(Button(this).apply { text = "Stop Conversation"; textSize = 20f; minHeight = 64
+            setOnClickListener { stopConversation() } })
+        historyButton = Button(this).apply { textSize = 20f; minHeight = 64; setOnClickListener { showHistory() } }
+        root.addView(historyButton)
+        draftPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(draftPanel)
+        refreshDraft()
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
@@ -127,7 +153,24 @@ class MainActivity : Activity() {
             onStatus = { message -> runOnUiThread { if (!isDestroyed) status.text = message } },
             onLine = { message -> runOnUiThread {
                 if (!isDestroyed) web.evaluateJavascript("note(${JSONObject.quote(message)})", null)
-            } })
+            } },
+            onTool = { name, arguments ->
+                when (name) {
+                    "remember_name" -> {
+                        val value = arguments.optString("name").trim()
+                        require(value.isNotBlank())
+                        records.setName(value)
+                        JSONObject().put("status", "name_saved")
+                    }
+                    "prepare_entry" -> {
+                        val prepared = records.prepare(arguments)
+                        runOnUiThread { if (!isDestroyed) refreshDraft() }
+                        JSONObject().put("status", "draft_ready_awaiting_user_review")
+                            .put("entry", prepared).put("message", "Fields filled in. The user can correct them and tap Save; NOT saved to confirmed history yet.")
+                    }
+                    else -> JSONObject().put("status", "unsupported_tool")
+                }
+            }, userName = { records.name() })
         web.addJavascriptInterface(object {
             @JavascriptInterface fun stopConversation() {
                 runOnUiThread { this@MainActivity.stopConversation() }
@@ -146,11 +189,110 @@ class MainActivity : Activity() {
                     WebResourceResponse("text/html", "UTF-8", assets.open("voice.html"))
                 }
         }
-        root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        setContentView(root)
+        root.addView(TextView(this).apply { text = "Conversation"; textSize = 19f })
+        root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (220 * resources.displayMetrics.density).toInt()))
+        setContentView(ScrollView(this).apply { addView(root) })
         web.loadUrl("https://appassets.androidplatform.net/assets/voice.html")
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+    }
+
+    private fun beginLogging(purpose: String) {
+        if (connecting) stopConversation()
+        voicePurpose = purpose
+        prepareAndConnect()
+    }
+
+    private fun entryFields(parent: LinearLayout, entry: JSONObject, changed: () -> Unit) {
+        val visible = if (entry.optString("kind") == "medication")
+            listOf("medication_name", "dose", "time", "frequency", "notes")
+            else listOf("symptoms", "severity", "time", "notes")
+        for (key in visible) {
+            parent.addView(TextView(this).apply { text = EntryStore.fields[key]; textSize = 17f })
+            parent.addView(EditText(this).apply {
+                textSize = 20f
+                setText(entry.optString(key))
+                hint = if (key == "time") "Date and time as reported" else "Not provided"
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: Editable?) { entry.put(key, s.toString().take(2000)); changed() }
+                })
+            })
+        }
+    }
+
+    private fun refreshDraft() {
+        historyButton.text = "View History (${records.entries().size})"
+        draftPanel.removeAllViews()
+        val draft = records.draft()
+        if (draft == null) {
+            draftPanel.addView(TextView(this).apply { text = "Your assistant will fill in an editable draft here."; textSize = 18f })
+            return
+        }
+        draftPanel.addView(TextView(this).apply { text = "Review ${draft.optString("kind")} draft"; textSize = 23f })
+        draftPanel.addView(TextView(this).apply { text = "Correct anything below, or tell the assistant what to change. Tap Save when ready."; textSize = 17f })
+        entryFields(draftPanel, draft) {
+            try { records.updateDraft(draft) } catch (_: Exception) { status.text = "Could not keep draft changes. Please retry Save." }
+        }
+        draftPanel.addView(Button(this).apply {
+            text = "Save Entry"; textSize = 21f; minHeight = 64
+            setOnClickListener {
+                try {
+                    records.save(draft)
+                    nativeVoice.entrySaved(draft)
+                    status.text = "Saved to history on this phone."
+                    refreshDraft()
+                } catch (e: IllegalArgumentException) { status.text = e.message }
+                catch (_: Exception) { status.text = "Could not save. Your draft remains available; please retry." }
+            }
+        })
+        draftPanel.addView(Button(this).apply {
+            text = "Discard Draft"
+            setOnClickListener {
+                android.app.AlertDialog.Builder(this@MainActivity).setTitle("Discard this draft?")
+                    .setPositiveButton("Discard") { _, _ ->
+                        try { records.discardDraft(); refreshDraft() } catch (_: Exception) { status.text = "Could not discard draft." }
+                    }.setNegativeButton("Keep", null).show()
+            }
+        })
+    }
+
+    private fun showHistory() {
+        val entries = records.entries()
+        if (entries.isEmpty()) {
+            android.app.AlertDialog.Builder(this).setTitle("History").setMessage("No saved entries yet. Ask your assistant to fill an entry, then review and tap Save.")
+                .setPositiveButton("Close", null).show()
+            return
+        }
+        val labels = entries.map {
+            val title = if (it.optString("kind") == "medication") it.optString("medication_name") else it.optString("symptoms")
+            "${it.optString("time")}\n${it.optString("kind").replaceFirstChar { c -> c.uppercase() }}: ${title.take(100)}"
+        }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("Saved History • tap to review or edit")
+            .setItems(labels) { _, which -> editSavedEntry(entries[which]) }.setNegativeButton("Close", null).show()
+    }
+
+    private fun editSavedEntry(entry: JSONObject) {
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 12) }
+        entryFields(form, entry) {}
+        val dialog = android.app.AlertDialog.Builder(this).setTitle("Review saved ${entry.optString("kind")}")
+            .setView(ScrollView(this).apply { addView(form) }).setPositiveButton("Save Changes", null)
+            .setNegativeButton("Cancel", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    records.save(entry)
+                    nativeVoice.entrySaved(entry)
+                    status.text = "Changes saved to history."
+                    dialog.dismiss()
+                    refreshDraft()
+                } catch (e: IllegalArgumentException) { Toast.makeText(this, e.message, Toast.LENGTH_LONG).show() }
+                catch (_: Exception) { Toast.makeText(this, "Could not save changes. Please retry.", Toast.LENGTH_LONG).show() }
+            }
+        }
+        dialog.show()
     }
 
     private fun testNativeMicrophone() {
@@ -236,7 +378,7 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     if (attempt == connectionAttempt && !isDestroyed) {
                         status.text = "Starting native Android audio…"
-                        nativeVoice.start(ephemeral)
+                        nativeVoice.start(ephemeral, voicePurpose)
                     }
                 }
             } catch (e: Exception) {
@@ -323,7 +465,8 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         ++connectionAttempt
         if (::nativeVoice.isInitialized) nativeVoice.dispose()
-        web.destroy()
+        if (::web.isInitialized) web.destroy()
         super.onDestroy()
     }
 }
+
