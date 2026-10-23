@@ -30,6 +30,10 @@ object EntryDraft {
             require(value is String) { "Invalid $field: send text, not ${value.javaClass.simpleName}." }
             next.put(field, value.trim().take(2000))
         }
+        // Preserve an explicitly reported day even if the tool omitted the separate time field.
+        if (kind == "symptom" && next.optString("time").isBlank() &&
+            Regex("""\btoday\b""", RegexOption.IGNORE_CASE).containsMatchIn(next.optString("symptoms")))
+            next.put("time", "today (exact time not specified)")
         return next.put("updated_at", System.currentTimeMillis())
     }
 

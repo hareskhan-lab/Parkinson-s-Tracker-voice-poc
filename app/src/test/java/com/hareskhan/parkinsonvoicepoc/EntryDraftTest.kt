@@ -46,7 +46,7 @@ class EntryDraftTest {
 
     @Test fun symptomWithoutTimeCannotBeOfferedForSave() {
         val entry = EntryDraft.merge(JSONObject().put("kind", "symptom")
-            .put("symptoms", "Pretty normal today, no on and off issues."), null)
+            .put("symptoms", "Pretty normal, no on and off issues."), null)
         val result = EntryDraft.result(entry)
         assertFalse(result.getBoolean("ready_to_save"))
         assertEquals("draft_needs_details", result.getString("status"))
@@ -55,6 +55,15 @@ class EntryDraftTest {
         val dated = EntryDraft.merge(JSONObject().put("time", "today (exact time not specified)"), entry)
         assertTrue(EntryDraft.result(dated).getBoolean("ready_to_save"))
         assertFalse(dated.has("severity"))
+    }
+
+    @Test fun symptomTodayPreservesReportedDayWithoutInventingClockTime() {
+        val entry = EntryDraft.merge(JSONObject().put("kind", "symptom")
+            .put("symptoms", "Pretty normal today, no on and off issues."), null)
+        assertEquals("today (exact time not specified)", entry.getString("time"))
+        assertTrue(EntryDraft.result(entry).getBoolean("ready_to_save"))
+        val explicit = EntryDraft.merge(JSONObject().put("time", "8 a.m. today"), entry)
+        assertEquals("8 a.m. today", explicit.getString("time"))
     }
 
     @Test fun medicationNeedsAmountAndNameEvenIfTimePresent() {
