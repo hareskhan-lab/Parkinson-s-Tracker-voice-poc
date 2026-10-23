@@ -21,7 +21,7 @@ class EntryStore(context: Context) {
     private val alias = "parkinson_tracker_records"
     private var data: JSONObject = read()
     companion object {
-        val fields = linkedMapOf("medication_name" to "Medication name", "dose" to "Dose as reported",
+        val fields = linkedMapOf("medication_name" to "Medication name", "dose" to "Dose as reported", "strength" to "Strength", "dose_amount" to "Amount taken",
             "time" to "Date and time", "frequency" to "Frequency as reported",
             "symptoms" to "Symptoms", "severity" to "Severity as reported", "notes" to "Notes")
     }
@@ -69,6 +69,8 @@ class EntryStore(context: Context) {
     @Synchronized fun voiceContext(): JSONObject = JSONObject()
         .put("draft", draft() ?: JSONObject.NULL)
         .put("recent_saved_entries", JSONArray(entries().take(10)))
+        .put("saved_medications", JSONArray(medications()))
+        .put("parked_draft_types", data.optJSONObject("parked_drafts") ?: JSONObject())
         .put("recent_conversation", JSONArray(conversation().takeLast(12)))
     @Synchronized fun setName(name: String) { write(copy().put("name", name.trim().take(80))) }
     @Synchronized fun draft(): JSONObject? = data.optJSONObject("draft")?.let { JSONObject(it.toString()) }
@@ -76,37 +78,42 @@ class EntryStore(context: Context) {
         val array = data.optJSONArray("entries") ?: JSONArray()
         return (0 until array.length()).map { JSONObject(array.getJSONObject(it).toString()) }.reversed()
     }
-    @Synchronized fun prepare(args: JSONObject): JSONObject {
-        val previous = draft()
-        val referenceId = args.optString("reference_entry_id").takeUnless { args.isNull("reference_entry_id") }
-            .orEmpty().ifBlank { previous?.optString("reference_entry_id").orEmpty() }
-        val reference = if (referenceId.isBlank()) null else {
-            entries().find { it.optString("id") == referenceId }
-                ?: throw IllegalArgumentException("Referenced entry was not found. Use an ID from recent saved entries.")
-        }
-        val draft = EntryDraft.merge(args, previous, reference)
-        write(copy().put("draft", draft))
-        return draft
+    @Synchronized fun medications(): List<JSONObject> {
+        val rows = data.optJSONArray("medications") ?: JSONArray()
+        return (0 until rows.length()).map { JSONObject(rows.getJSONObject(it).toString()) }
     }
-    @Synchronized fun updateDraft(draft: JSONObject) { write(copy().put("draft", draft)) }
+    @Synchronized fun switchDraft(kind: String) { write(RecordLedger.switchDraft(data, kind)) }
+    @Synchronized fun prepareMedication(args: JSONObject): JSONObject {
+        val base = RecordLedger.switchDraft(data, "medication_setup")
+        val id = args.optString("profile_id")
+        val previous = if (id.isBlank()) base.optJSONObject("draft") else { medications().find { it.optString("id") == id }
+            ?: throw IllegalArgumentException("Saved medication not found.") }
+        val prepared = MedicationLogic.profile(args, previous)
+        write(base.put("draft", prepared))
+        return prepared
+    }
+    @Synchronized fun prepare(args: JSONObject): JSONObject {
+        val kind = args.optString("kind").ifBlank { draft()?.optString("kind").orEmpty() }
+        require(kind == "medication" || kind == "symptom") { "Choose medication or symptom." }
+        val base = RecordLedger.switchDraft(data, kind)
+        val prepared = if (kind == "medication") MedicationLogic.dose(args, base.optJSONObject("draft"), medications())
+            else EntryDraft.merge(args, base.optJSONObject("draft"))
+        write(base.put("draft", prepared))
+        return prepared
+    }
+    @Synchronized fun updateDraft(draft: JSONObject) { draft.put("updated_at", maxOf(System.currentTimeMillis(), draft.optLong("updated_at") + 1)); write(copy().put("draft", draft)) }
     @Synchronized fun discardDraft() { val next = copy(); next.remove("draft"); write(next) }
     @Synchronized fun save(entry: JSONObject) {
-        val missing = EntryDraft.missingFields(entry)
-        require(missing.isEmpty()) { "Please add: " + missing.joinToString(", ") { fields[it].orEmpty() } + "." }
-        val next = copy()
-        val original = next.optJSONArray("entries") ?: JSONArray()
-        val rows = JSONArray()
-        var replaced = false
-        val confirmed = JSONObject(entry.toString()).put("confirmed_at", System.currentTimeMillis())
-        for (i in 0 until original.length()) {
-            val row = original.getJSONObject(i)
-            if (row.optString("id") == confirmed.optString("id")) { rows.put(confirmed); replaced = true }
-            else rows.put(row)
-        }
-        if (!replaced) rows.put(confirmed)
-        next.put("entries", rows)
-        if (next.optJSONObject("draft")?.optString("id") == confirmed.optString("id")) next.remove("draft")
-        write(next)
+        val checked = if (entry.optString("kind") == "medication_setup") MedicationLogic.profile(entry, entry) else entry
+        write(RecordLedger.save(data, checked))
+    }
+    @Synchronized fun saveByVoice(id: String, version: Long, confirmed: Boolean): JSONObject {
+        val entry = RecordLedger.confirmedDraft(data, id, version, confirmed)
+        save(entry)
+        return entry
+    }
+    @Synchronized fun discardByVoice(id: String, confirmed: Boolean) {
+        require(confirmed && draft()?.optString("id") == id) { "Confirm which current draft the user wants discarded." }
+        discardDraft()
     }
 }
-

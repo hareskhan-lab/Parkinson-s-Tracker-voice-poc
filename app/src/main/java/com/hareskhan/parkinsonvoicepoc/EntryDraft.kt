@@ -38,8 +38,10 @@ object EntryDraft {
     }
 
     fun missingFields(entry: JSONObject): List<String> {
-        val required = if (entry.optString("kind") == "medication")
-            listOf("medication_name", "dose", "time") else listOf("symptoms", "time")
+        val required = if (entry.optString("kind") == "medication") {
+            if (entry.optString("profile_id").isNotBlank()) listOf("medication_name", "dose_amount", "time")
+            else listOf("medication_name", "dose", "time")
+        } else listOf("symptoms", "time")
         return required.filter { entry.isNull(it) || entry.optString(it).trim().isBlank() }
     }
 
@@ -48,6 +50,7 @@ object EntryDraft {
         val question = when (missing.firstOrNull()) {
             "medication_name" -> "Which medication was this?"
             "dose" -> "What dose did you take?"
+            "dose_amount" -> "What amount did you take?"
             "symptoms" -> "How were you feeling?"
             "time" -> if (entry.optString("kind") == "medication") "When did you take it?" else "When were you feeling that way?"
             else -> ""

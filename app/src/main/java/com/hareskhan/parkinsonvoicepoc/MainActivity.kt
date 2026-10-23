@@ -31,372 +31,78 @@ import android.text.TextWatcher
 import org.json.JSONArray
 
 class MainActivity : Activity() {
-    private lateinit var web: WebView
-    private lateinit var status: TextView
-    private lateinit var token: EditText
-    private lateinit var nativeVoice: NativeVoiceSession
+    private lateinit var ui: TrackerUi
     private lateinit var records: EntryStore
-    private lateinit var draftPanel: LinearLayout
-    private lateinit var historyButton: Button
-    private lateinit var conversationText: TextView
-    private lateinit var conversationScroll: ScrollView
+    private lateinit var nativeVoice: NativeVoiceSession
+    private lateinit var status: TextView
     private var voicePurpose = ""
     private var connectionAttempt = 0
     private var connecting = false
-    private var diagnosticRunning = false
-    private var pageReady = false
     private var autoGreetingPending = true
     private var savedToken: String? = null
     private val tokenFile by lazy { AtomicFile(File(noBackupFilesDir, "voice-access-token.enc")) }
     private val keyAlias = "parkinson_voice_access_token"
     private val endpoint = "https://parkinson-voice-api.hareskhan.workers.dev/session"
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
         try { records = EntryStore(this) } catch (_: Exception) {
-            android.app.AlertDialog.Builder(this).setTitle("Could not open your records")
-                .setMessage("Your saved file has been left untouched. Close the app and retry; do not uninstall.")
-                .setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).show()
-            return
+            android.app.AlertDialog.Builder(this).setTitle("Could not open your records").setMessage("Your saved file has been left untouched. Close the app and retry; do not uninstall.").setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).show(); return
         }
-        autoGreetingPending = savedInstanceState?.getBoolean("autoGreetingPending", true) ?: true
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(18,18,18,18) }
-        root.setOnApplyWindowInsetsListener { view, insets ->
-            view.setPadding(18 + insets.systemWindowInsetLeft, 18 + insets.systemWindowInsetTop,
-                18 + insets.systemWindowInsetRight, 18 + insets.systemWindowInsetBottom)
-            insets
-        }
-        root.addView(TextView(this).apply { text = "Parkinson’s Tracker"; textSize = 26f })
-        root.addView(TextView(this).apply { text = "Tell your assistant. Review and correct. Save."; textSize = 17f })
-        token = EditText(this).apply {
-            hint = "Enter access token once"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        val credentialPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        credentialPanel.addView(token)
-        val credentialSummary = TextView(this)
-        val manageToken = Button(this).apply { text = "Change or remove saved token" }
-        fun refreshCredentialUi() {
-            val hasSavedToken = !savedToken.isNullOrBlank()
-            credentialPanel.visibility = if (hasSavedToken) View.GONE else View.VISIBLE
-            credentialSummary.text = if (hasSavedToken) "Access token saved securely on this phone." else "Save your access token once to use it automatically."
-            manageToken.visibility = if (hasSavedToken) View.VISIBLE else View.GONE
-        }
-        credentialPanel.addView(Button(this).apply {
-            text = "Save access token"
-            setOnClickListener {
-                val value = token.text.toString().trim()
-                if (value.isBlank()) {
-                    status.text = "Enter an access token first."
-                } else {
-                    try {
-                        saveAccessToken(value)
-                        savedToken = value
-                        token.text.clear()
-                        refreshCredentialUi()
-                        status.text = "Access token saved. You can start a voice conversation."
-                        greetOnLaunchIfReady()
-                    } catch (_: Exception) {
-                        status.text = "Could not save the token securely. Please try again."
-                    }
-                }
-            }
-        })
-        manageToken.setOnClickListener {
-            android.app.AlertDialog.Builder(this)
-                .setTitle("Saved access token")
-                .setItems(arrayOf("Replace token", "Remove token")) { _, which ->
-                    if (which == 0) {
-                        token.text.clear()
-                        credentialPanel.visibility = View.VISIBLE
-                        token.requestFocus()
-                        status.text = "Enter a replacement and tap Save access token."
-                    } else {
-                        try {
-                            tokenFile.delete()
-                            savedToken = null
-                            token.text.clear()
-                            refreshCredentialUi()
-                            stopConversation()
-                            status.text = "Saved access token removed from this phone."
-                        } catch (_: Exception) {
-                            status.text = "Could not remove the saved token. Please try again."
-                        }
-                    }
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-        root.addView(credentialSummary)
-        root.addView(credentialPanel)
-        root.addView(manageToken)
-        status = TextView(this).apply { text = "Records stay on this phone. Voice is processed by the AI service. Reminders are not available."; textSize = 16f }
-        root.addView(status)
-        try {
-            savedToken = readAccessToken()
-        } catch (_: Exception) {
-            status.text = "Saved token could not be opened. Enter and save it again."
-        }
-        refreshCredentialUi()
-        root.addView(Button(this).apply { text = "Talk to Assistant"; textSize = 20f; minHeight = 64
-            setOnClickListener { voicePurpose = ""; prepareAndConnect() } })
-        root.addView(Button(this).apply { text = "Log Medication by Voice"; textSize = 20f; minHeight = 64
-            setOnClickListener { beginLogging("log a medication you took") } })
-        root.addView(Button(this).apply { text = "Log Symptoms by Voice"; textSize = 20f; minHeight = 64
-            setOnClickListener { beginLogging("log your symptoms") } })
-        root.addView(Button(this).apply { text = "Stop Conversation"; textSize = 20f; minHeight = 64
-            setOnClickListener { stopConversation() } })
-        historyButton = Button(this).apply { textSize = 20f; minHeight = 64; setOnClickListener { showHistory() } }
-        root.addView(historyButton)
-        root.addView(TextView(this).apply { text = "Conversation"; textSize = 21f })
-        conversationText = TextView(this).apply {
-            textSize = 20f
-            setTextIsSelectable(true)
-            setPadding(16, 16, 16, 16)
-            text = records.conversation().joinToString("\n\n").ifBlank { "Your conversation will appear here." }
-        }
-        conversationScroll = ScrollView(this).apply { addView(conversationText) }
-        root.addView(conversationScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            (260 * resources.displayMetrics.density).toInt()))
-        draftPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(draftPanel)
-        refreshDraft()
-        web = WebView(this)
-        web.settings.javaScriptEnabled = true
-        web.settings.domStorageEnabled = true
-        web.settings.mediaPlaybackRequiresUserGesture = false
+        try { savedToken = readAccessToken() } catch (_: Exception) {}
+        autoGreetingPending = state?.getBoolean("autoGreetingPending", true) ?: true
+        ui = TrackerUi(this, records, { purpose -> beginVoice(purpose) }, { stopConversation(); ui.render() }, { connecting }, { settings() }, { entry -> saveReviewed(entry) })
+        status = ui.status
         nativeVoice = NativeVoiceSession(applicationContext,
             onStatus = { message -> runOnUiThread { if (!isDestroyed) status.text = message } },
-            onLine = { message -> runOnUiThread {
-                if (!isDestroyed) {
-                    try {
-                        records.appendConversation(message)
-                        conversationText.text = records.conversation().joinToString("\n\n")
-                    } catch (_: Exception) {
-                        conversationText.append("\n\n" + message)
-                        status.text = "Conversation shown, but could not be kept on this phone."
-                    }
-                    conversationScroll.post { conversationScroll.fullScroll(View.FOCUS_DOWN) }
-                }
-            } },
-            onTool = { name, arguments ->
-                when (name) {
-                    "remember_name" -> {
-                        val value = arguments.optString("name").trim()
-                        require(value.isNotBlank())
-                        records.setName(value)
-                        JSONObject().put("status", "name_saved")
-                    }
-                    "prepare_entry" -> {
-                        val prepared = try { records.prepare(arguments) } catch (e: Exception) {
-                            runOnUiThread { if (!isDestroyed) status.text = "Draft not updated: " + (e.message ?: "Please retry.") }
-                            throw e
-                        }
-                        runOnUiThread { if (!isDestroyed) refreshDraft() }
-                        EntryDraft.result(prepared)
-                    }
-                    else -> JSONObject().put("status", "unsupported_tool")
-                }
-            }, userName = { records.name() }, entryContext = { records.voiceContext() })
-        web.addJavascriptInterface(object {
-            @JavascriptInterface fun stopConversation() {
-                runOnUiThread { this@MainActivity.stopConversation() }
-            }
-        }, "AndroidVoice")
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) { request.deny() }
-        }
-        web.webViewClient = object : WebViewClient() {
-            override fun onPageFinished(view: WebView?, url: String?) {
-                pageReady = true
-                greetOnLaunchIfReady()
-            }
-            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
-                request?.url?.takeIf { it.host == "appassets.androidplatform.net" && it.path == "/assets/voice.html" }?.let {
-                    WebResourceResponse("text/html", "UTF-8", assets.open("voice.html"))
-                }
-        }
-        // The WebView is retained only for launch readiness; conversation text is native and readable.
-        setContentView(ScrollView(this).apply { addView(root) })
-        web.loadUrl("https://appassets.androidplatform.net/assets/voice.html")
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+            onLine = { message -> runOnUiThread { if (!isDestroyed) { try { records.appendConversation(message) } catch (_: Exception) {}; ui.updateConversation() } } },
+            onTool = { name, args -> val result = handleTool(name,args); runOnUiThread { if (!isDestroyed && name !in listOf("lookup_medications","get_tracker_context")) { if(name=="prepare_medication") ui.screen="Medications" else if(name=="prepare_entry") ui.screen="Assistant"; ui.render() } }; result },
+            userName = { records.name() }, entryContext = { records.voiceContext() })
+        if (autoGreetingPending && !savedToken.isNullOrBlank() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) prepareAndConnect()
     }
-
-    private fun beginLogging(purpose: String) {
-        if (connecting) stopConversation()
-        voicePurpose = purpose
-        prepareAndConnect()
+    private fun handleTool(name: String, args: JSONObject): JSONObject = when (name) {
+        "remember_name" -> { val n=args.optString("name").trim(); require(n.isNotBlank()); records.setName(n); JSONObject().put("status","name_saved") }
+        "lookup_medications" -> JSONObject().put("matches",JSONArray(MedicationCatalog.search(args.optString("query")))).put("confirmation_required",true)
+        "get_tracker_context" -> records.voiceContext()
+        "prepare_medication" -> draftResult(records.prepareMedication(args))
+        "prepare_entry" -> draftResult(records.prepare(args))
+        "select_draft" -> { records.switchDraft(args.getString("kind")); records.voiceContext().put("status","draft_selected").put("display_message","Other unfinished drafts kept.") }
+        "save_draft" -> { val entry=records.saveByVoice(args.getString("draft_id"),args.getLong("updated_at"),args.optBoolean("confirmed")); records.voiceContext().put("status","saved").put("entry",entry).put("display_message",if(entry.optString("kind")=="medication_setup") "Medication setup saved: "+entry.optString("medication_name") else "Saved to history: "+EntryDraft.summary(entry)) }
+        "discard_draft" -> { records.discardByVoice(args.getString("draft_id"),args.optBoolean("confirmed")); records.voiceContext().put("status","discarded").put("display_message","Current draft discarded. Other drafts and history kept.") }
+        else -> JSONObject().put("status","unsupported_tool")
     }
-
-    private fun entryFields(parent: LinearLayout, entry: JSONObject, changed: () -> Unit) {
-        val visible = if (entry.optString("kind") == "medication")
-            listOf("medication_name", "dose", "time", "frequency", "notes")
-            else listOf("symptoms", "severity", "time", "notes")
-        for (key in visible) {
-            parent.addView(TextView(this).apply { text = EntryStore.fields[key]; textSize = 17f })
-            parent.addView(EditText(this).apply {
-                textSize = 20f
-                setText(entry.optString(key))
-                hint = if (key == "time") "Date and time as reported" else "Not provided"
-                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                addTextChangedListener(object : TextWatcher {
-                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                    override fun afterTextChanged(s: Editable?) { entry.put(key, s.toString().take(2000)); changed() }
-                })
-            })
-        }
+    private fun draftResult(d: JSONObject): JSONObject {
+        if(d.optString("kind")!="medication_setup") return EntryDraft.result(d).put("display_message",if(EntryDraft.missingFields(d).isEmpty()) "Entry ready for review." else "Draft updated. Still needed: "+EntryDraft.missingFields(d).joinToString(", "))
+        val missing=MedicationLogic.missing(d)
+        val question=when(missing.firstOrNull()) { "medication_name"->"Which medication would you like to set up?"; "strength"->"What strength is printed on your medication label?"; "dose_amount"->"How many capsules or tablets do you take each time?"; "frequency"->"How often do you take it?"; else->"" }
+        return JSONObject().put("status",if(missing.isEmpty()) "draft_ready_awaiting_user_review" else "draft_needs_details").put("entry",d).put("ready_to_save",missing.isEmpty()).put("missing_fields",JSONArray(missing)).put("next_question",question).put("display_message",if(missing.isEmpty()) "Medication setup ready for review." else "Setup updated. Still needed: "+missing.joinToString(", "))
     }
-
-    private fun refreshDraft() {
-        historyButton.text = "View History (${records.entries().size})"
-        draftPanel.removeAllViews()
-        val draft = records.draft()
-        if (draft == null) {
-            draftPanel.addView(TextView(this).apply { text = "Your assistant will fill in an editable draft here."; textSize = 18f })
-            return
-        }
-        draftPanel.addView(TextView(this).apply { text = "Review ${draft.optString("kind")} draft"; textSize = 23f })
-        draftPanel.addView(TextView(this).apply { text = "Correct anything below, or tell the assistant what to change. Tap Save when ready."; textSize = 17f })
-        val readiness = TextView(this).apply { textSize = 18f }
-        draftPanel.addView(readiness)
-        val saveButton = Button(this).apply { text = "Save Entry"; textSize = 21f; minHeight = 64 }
-        fun updateReadiness() {
-            val missing = EntryDraft.missingFields(draft)
-            readiness.text = if (missing.isEmpty()) "Ready to review and save."
-                else "Still needed: " + missing.joinToString(", ") { EntryStore.fields[it].orEmpty() } + ". Tell the assistant or fill in the fields below."
-            saveButton.isEnabled = missing.isEmpty()
-        }
-        updateReadiness()
-        entryFields(draftPanel, draft) {
-            try { records.updateDraft(draft) } catch (_: Exception) { status.text = "Could not keep draft changes. Please retry Save." }
-            updateReadiness()
-        }
-        draftPanel.addView(saveButton.apply {
-            text = "Save Entry"; textSize = 21f; minHeight = 64
-            setOnClickListener {
-                try {
-                    records.save(draft)
-                    nativeVoice.entrySaved(draft)
-                    status.text = "Saved to history on this phone."
-                    refreshDraft()
-                } catch (e: IllegalArgumentException) {
-                    status.text = e.message
-                    android.app.AlertDialog.Builder(this@MainActivity).setTitle("Entry not saved")
-                        .setMessage(e.message).setPositiveButton("Review draft", null).show()
-                }
-                catch (_: Exception) {
-                    status.text = "Could not save. Your draft remains available; please retry."
-                    android.app.AlertDialog.Builder(this@MainActivity).setTitle("Entry not saved")
-                        .setMessage("Device storage could not be updated. Your draft remains available.")
-                        .setPositiveButton("Review draft", null).show()
-                }
-            }
-        })
-        draftPanel.addView(Button(this).apply {
-            text = "Discard Draft"
-            setOnClickListener {
-                android.app.AlertDialog.Builder(this@MainActivity).setTitle("Discard this draft?")
-                    .setPositiveButton("Discard") { _, _ ->
-                        try { records.discardDraft(); refreshDraft() } catch (_: Exception) { status.text = "Could not discard draft." }
-                    }.setNegativeButton("Keep", null).show()
-            }
-        })
+    private fun saveReviewed(d: JSONObject) { try {
+        val checked=if(d.optString("kind")=="medication_setup") MedicationLogic.profile(d,d) else d
+        records.save(checked); nativeVoice.entrySaved(checked); status.text="Saved on this phone"; ui.render()
+    } catch(e: Exception) { ui.error(e.message) } }
+    private fun settings() {
+        val form=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(32,16,32,16) }
+        form.addView(TextView(this).apply { text=if(savedToken.isNullOrBlank()) "Save your voice access token once." else "Voice access token is saved securely on this phone." })
+        val field=EditText(this).apply { hint="Replacement access token"; inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine() }
+        form.addView(field)
+        form.addView(Button(this).apply { text="Save access token"; setOnClickListener { try { val value=field.text.toString().trim(); require(value.isNotBlank()); saveAccessToken(value); savedToken=value; field.text.clear(); Toast.makeText(this@MainActivity,"Access token saved",Toast.LENGTH_SHORT).show() } catch(_:Exception) { ui.error("Could not save the access token.") } } })
+        form.addView(Button(this).apply { text="Remove saved token"; setOnClickListener { android.app.AlertDialog.Builder(this@MainActivity).setTitle("Remove voice token?").setPositiveButton("Remove") { _,_-> tokenFile.delete(); savedToken=null; stopConversation() }.setNegativeButton("Keep",null).show() } })
+        form.addView(TextView(this).apply { text="Version 0.13 · Android. Records remain encrypted on this phone. Voice uses the AI service. Planned times do not send reminder notifications yet." })
+        android.app.AlertDialog.Builder(this).setTitle("Settings").setView(form).setPositiveButton("Done",null).show()
     }
-
-    private fun showHistory() {
-        val entries = records.entries()
-        if (entries.isEmpty()) {
-            android.app.AlertDialog.Builder(this).setTitle("History").setMessage("No saved entries yet. Ask your assistant to fill an entry, then review and tap Save.")
-                .setPositiveButton("Close", null).show()
-            return
-        }
-        val labels = entries.map {
-            val title = if (it.optString("kind") == "medication") it.optString("medication_name") else it.optString("symptoms")
-            "${it.optString("time")}\n${it.optString("kind").replaceFirstChar { c -> c.uppercase() }}: ${title.take(100)}"
-        }.toTypedArray()
-        android.app.AlertDialog.Builder(this).setTitle("Saved History • tap to review or edit")
-            .setItems(labels) { _, which -> editSavedEntry(entries[which]) }.setNegativeButton("Close", null).show()
-    }
-
-    private fun editSavedEntry(entry: JSONObject) {
-        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 12) }
-        entryFields(form, entry) {}
-        val dialog = android.app.AlertDialog.Builder(this).setTitle("Review saved ${entry.optString("kind")}")
-            .setView(ScrollView(this).apply { addView(form) }).setPositiveButton("Save Changes", null)
-            .setNegativeButton("Cancel", null).create()
-        dialog.setOnShowListener {
-            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                try {
-                    records.save(entry)
-                    nativeVoice.entrySaved(entry)
-                    status.text = "Changes saved to history."
-                    dialog.dismiss()
-                    refreshDraft()
-                } catch (e: IllegalArgumentException) { Toast.makeText(this, e.message, Toast.LENGTH_LONG).show() }
-                catch (_: Exception) { Toast.makeText(this, "Could not save changes. Please retry.", Toast.LENGTH_LONG).show() }
-            }
-        }
-        dialog.show()
-    }
-
-    private fun testNativeMicrophone() {
-        if (connecting || diagnosticRunning) {
-            status.text = "Stop the conversation before running the microphone test."
-            return
-        }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            status.text = "Native microphone: Android permission not granted"
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-            return
-        }
-        diagnosticRunning = true
-        status.text = "Testing native Android microphone…"
-        Thread {
-            var recorder: AudioRecord? = null
-            try {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-                val sampleRate = 16000
-                val minBuffer = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                if (minBuffer <= 0) throw IllegalStateException("Invalid audio buffer size: $minBuffer")
-                recorder = AudioRecord(
-                    MediaRecorder.AudioSource.MIC, sampleRate, AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT, minBuffer * 2
-                )
-                if (recorder.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("AudioRecord failed to initialize")
-                recorder.startRecording()
-                if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("AudioRecord could not start")
-                val data = ShortArray(minBuffer / 2)
-                val samples = recorder.read(data, 0, data.size)
-                if (samples <= 0) throw IllegalStateException("AudioRecord read failed: $samples")
-                runOnUiThread { status.text = "Native microphone OK: captured $samples samples." }
-            } catch (e: Exception) {
-                runOnUiThread { status.text = "Native microphone failed: ${e.javaClass.simpleName}: ${e.message}" }
-            } finally {
-                try { recorder?.stop() } catch (_: Exception) {}
-                recorder?.release()
-                runOnUiThread { diagnosticRunning = false }
-            }
-        }.start()
-    }
-
+    private fun beginVoice(purpose: String) { ui.screen="Assistant"; if(connecting && purpose.isNotBlank()) stopConversation(); voicePurpose=purpose; ui.render(); prepareAndConnect() }
     private fun prepareAndConnect() {
-        autoGreetingPending = false
-        if (savedToken.isNullOrBlank()) { status.text = "Enter your access token and tap Save access token first."; return }
-        if (diagnosticRunning) { status.text = "Wait for the microphone test to finish."; return }
-        if (connecting) { status.text = "A voice session is already starting or active. Tap Stop before restarting."; return }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
-            status.text = "Allow microphone access, then tap Start again."
-            return
-        }
-        connecting = true
-        // Keep the conversation visible across Stop / Start and process restarts.
-        connect()
+        autoGreetingPending=false
+        if(savedToken.isNullOrBlank()) { status.text="Open Settings to connect voice"; settings(); return }
+        if(connecting) return
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),1); return }
+        connecting=true; connect()
     }
-
+    override fun onRequestPermissionsResult(requestCode:Int, permissions:Array<out String>, grantResults:IntArray) { super.onRequestPermissionsResult(requestCode,permissions,grantResults); if(requestCode==1 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) prepareAndConnect() }
+    override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("autoGreetingPending",autoGreetingPending); super.onSaveInstanceState(outState) }
+    private fun stopConversation() { autoGreetingPending=false; ++connectionAttempt; connecting=false; if(::nativeVoice.isInitialized) nativeVoice.stop(); status.text="Conversation stopped" }
+    override fun onStop() { if(::nativeVoice.isInitialized) stopConversation(); super.onStop() }
+    override fun onDestroy() { ++connectionAttempt; if(::nativeVoice.isInitialized) nativeVoice.dispose(); super.onDestroy() }
     private fun connect() {
         val secret = savedToken.orEmpty()
         if (secret.isBlank()) { status.text = "Enter the Cloudflare POC access token."; return }
@@ -439,23 +145,6 @@ class MainActivity : Activity() {
         }.start()
     }
 
-    private fun greetOnLaunchIfReady() {
-        if (!autoGreetingPending || !pageReady || savedToken.isNullOrBlank() || isDestroyed) return
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
-        prepareAndConnect()
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 1 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
-            greetOnLaunchIfReady()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("autoGreetingPending", autoGreetingPending)
-        super.onSaveInstanceState(outState)
-    }
-
     private fun tokenKey(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(keyAlias, null) as? SecretKey)?.let { return it }
@@ -496,25 +185,4 @@ class MainActivity : Activity() {
             .takeIf { it.isNotBlank() }
     }
 
-    private fun stopConversation() {
-        autoGreetingPending = false
-        ++connectionAttempt
-        connecting = false
-        nativeVoice.stop()
-        status.text = "Stopped"
-    }
-
-    override fun onStop() {
-        if (::nativeVoice.isInitialized) stopConversation()
-        super.onStop()
-    }
-
-    override fun onDestroy() {
-        ++connectionAttempt
-        if (::nativeVoice.isInitialized) nativeVoice.dispose()
-        if (::web.isInitialized) web.destroy()
-        super.onDestroy()
-    }
 }
-
-

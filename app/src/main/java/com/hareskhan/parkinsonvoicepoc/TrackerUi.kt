@@ -1,0 +1,160 @@
+package com.hareskhan.parkinsonvoicepoc
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.*
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+
+class TrackerUi(private val a: Activity, private val store: EntryStore,
+    private val talk: (String)->Unit, private val stop: ()->Unit, private val active: ()->Boolean,
+    private val settings: ()->Unit, private val save: (JSONObject)->Unit) {
+    var screen="Home"
+    private val bg=Color.rgb(21,23,25)
+    private val panel=Color.rgb(34,37,41)
+    private val white=Color.rgb(245,246,247)
+    private val muted=Color.rgb(157,163,170)
+    private val blue=Color.rgb(67,129,242)
+    val status=label("Ready when you are",12f,muted)
+    private lateinit var body:LinearLayout
+    private var transcript:TextView?=null
+    private var transcriptScroll:ScrollView?=null
+    init { a.window.statusBarColor=bg; a.window.navigationBarColor=bg; a.window.decorView.systemUiVisibility=0; render() }
+    private fun dp(n:Int)=(n*a.resources.displayMetrics.density).toInt()
+    private fun shape(color:Int)=GradientDrawable().apply { setColor(color);cornerRadius=dp(8).toFloat() }
+    private fun label(value:String,size:Float=16f,color:Int=white,bold:Boolean=false)=TextView(a).apply {
+        text=value;textSize=size;setTextColor(color);typeface=Typeface.create("sans-serif",if(bold)Typeface.BOLD else Typeface.NORMAL);setLineSpacing(dp(3).toFloat(),1f)
+    }
+    private fun gap(n:Int=16){body.addView(Space(a),LinearLayout.LayoutParams(1,dp(n)))}
+    private fun rule(parent:LinearLayout=body){parent.addView(View(a).apply {setBackgroundColor(Color.rgb(48,51,55))},LinearLayout.LayoutParams(-1,dp(1)))}
+    private fun action(title:String,primary:Boolean=false,fn:()->Unit)=Button(a).apply {
+        text=title;isAllCaps=false;textSize=17f;setTextColor(white);minimumHeight=dp(56);background=shape(if(primary)blue else panel)
+        setPadding(dp(14),dp(10),dp(14),dp(10));setOnClickListener{fn()};layoutParams=LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)}
+    }
+    private fun section(title:String){gap(26);body.addView(label(title.uppercase(),12f,muted,true).apply{letterSpacing=.14f});gap(8)}
+    private fun row(title:String,subtitle:String,fn:()->Unit){
+        val row=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(18),0,dp(18));minimumHeight=dp(80)}
+        val lines=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL}
+        lines.addView(label(title,20f,bold=true));if(subtitle.isNotBlank())lines.addView(label(subtitle,15f,muted))
+        row.addView(lines,LinearLayout.LayoutParams(0,-2,1f));row.addView(label("›",30f,muted).apply{setPadding(dp(16),0,dp(4),0)})
+        row.isFocusable=true;row.contentDescription="$title. $subtitle";row.setOnClickListener{fn()};body.addView(row);rule()
+    }
+    fun render(){
+        transcript=null;transcriptScroll=null
+        val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(bg)}
+        root.setOnApplyWindowInsetsListener{v,i->v.setPadding(i.systemWindowInsetLeft,i.systemWindowInsetTop,i.systemWindowInsetRight,i.systemWindowInsetBottom);i}
+        val header=LinearLayout(a).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(24),dp(16),dp(20),dp(12))}
+        val titles=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL}
+        titles.addView(label(if(screen=="Home")"Parkinson’s"else screen,28f,bold=true))
+        titles.addView(label(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),14f,muted))
+        header.addView(titles,LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(action("Settings"){settings()}.apply{textSize=13f;layoutParams=LinearLayout.LayoutParams(dp(90),dp(52))})
+        root.addView(header)
+        (status.parent as? ViewGroup)?.removeView(status);status.setPadding(dp(24),0,dp(24),dp(10));root.addView(status)
+        body=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(8),dp(24),dp(28))}
+        root.addView(ScrollView(a).apply{isFillViewport=true;addView(body)},LinearLayout.LayoutParams(-1,0,1f))
+        when(screen){"Home"->home();"Medications"->medications();"History"->history();else->voice()}
+        rule(root)
+        val nav=LinearLayout(a).apply{setPadding(dp(12),dp(8),dp(12),dp(8))}
+        for((name,target)in listOf("Home" to "Home","Meds" to "Medications","History" to "History","Voice" to "Assistant")) nav.addView(Button(a).apply{
+            text=name;isAllCaps=false;textSize=14f;setTextColor(if(screen==target)white else muted);background=shape(if(screen==target)panel else bg)
+            setOnClickListener{screen=target;render()}
+        },LinearLayout.LayoutParams(0,dp(56),1f).apply{marginEnd=dp(4)})
+        root.addView(nav);a.setContentView(root)
+    }
+    private fun home(){
+        val profiles=store.medications();val entries=store.entries();val plans=MedicationLogic.occurrences(profiles,entries,LocalDate.now())
+        val next=plans.firstOrNull{it.optString("status")!="taken"}
+        gap(24);body.addView(label("YOUR DAY, AT A GLANCE",12f,muted,true).apply{letterSpacing=.14f;gravity=Gravity.CENTER});gap(24)
+        body.addView(label(if(profiles.isEmpty())"Let’s get\nyou set up" else next?.optString("planned_time")?:"Ready when\nyou are",44f,bold=true).apply{gravity=Gravity.CENTER})
+        gap(12);body.addView(label(if(profiles.isEmpty())"Add your medication once.\nThen just tell us when you take it."else if(next!=null)"Next unconfirmed plan · "+next.optString("medication_name")else"Your medications are ready for quick logging.",16f,muted).apply{gravity=Gravity.CENTER});gap(20)
+        body.addView(action(if(profiles.isEmpty())"Set up medication"else"Log a dose",true){if(profiles.isEmpty()){screen="Medications";render();catalog()}else chooseDose()})
+        body.addView(action("Talk to assistant"){talk("")})
+        body.addView(action("Log symptoms"){talk("log your symptoms")})
+        section("Today’s plan")
+        if(plans.isEmpty())body.addView(label("Add planned times to your medication setup to see them here. Notifications are not enabled.",15f,muted))
+        for(p in plans)row(p.getString("planned_time")+"   "+p.getString("medication_name"),if(p.getString("status")=="taken")"Taken · "+p.optString("actual_time")else"Unconfirmed · tap to log actual time"){
+            if(p.getString("status")=="taken"){screen="History";render()}else quickDose(profiles.first{it.getString("id")==p.getString("profile_id")},p.getString("scheduled_for"))
+        }
+        section("Your tracker")
+        row("Medications","${profiles.size} saved · strength, amount and schedule"){screen="Medications";render()}
+        row("History","${entries.size} saved dose and symptom entries"){screen="History";render()}
+        if(store.draft()!=null)row("Continue your draft","Your unfinished entry is kept"){screen="Assistant";render()}
+    }
+    private fun medications(){
+        body.addView(label("Set up once. Log with a word.",23f,bold=true));gap(8)
+        body.addView(label("Your confirmed strength, amount and schedule are remembered for future doses.",16f,muted))
+        for(p in store.medications())row(p.optString("medication_name"),p.optString("strength")+" · "+p.optString("dose_amount")+"\n"+p.optString("frequency")){
+            AlertDialog.Builder(a).setTitle(p.optString("medication_name")).setItems(arrayOf("Log a dose","Review or change setup")){_,i->if(i==0)quickDose(p)else openProfile(JSONObject().put("profile_id",p.getString("id")))}.show()
+        }
+        body.addView(action("Add medication",true){catalog()});body.addView(action("Set up by voice"){talk("set up a medication profile once, including strength, amount taken and frequency")})
+        if(store.draft()?.optString("kind")=="medication_setup")draft()
+        section("Medication reference")
+        body.addView(label("US brand and generic reference names from APDA. Crexont strength options from DailyMed. Reviewed October 23, 2026. Custom entry is always available.",13f,muted))
+    }
+    private fun input(hint:String,value:String)=EditText(a).apply{textSize=19f;setTextColor(white);setHintTextColor(muted);setText(value);this.hint=hint;minHeight=dp(56);setPadding(dp(4),dp(10),dp(4),dp(12));backgroundTintList=ColorStateList.valueOf(muted)}
+    private fun watch(fn:()->Unit)=object:TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){};override fun afterTextChanged(s:Editable?){fn()}}
+    private fun catalog(){
+        val form=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(8))};val search=input("Search brand or generic","");val list=ListView(a)
+        var matches=MedicationCatalog.all()
+        fun update(){matches=MedicationCatalog.search(search.text.toString());list.adapter=ArrayAdapter(a,android.R.layout.simple_list_item_1,listOf("Use a custom medication")+matches.map{it.getString("medication_name")+"\n"+it.getString("generic_name")})}
+        form.addView(search);form.addView(list,LinearLayout.LayoutParams(-1,dp(380)));update()
+        val dialog=AlertDialog.Builder(a).setTitle("Choose your medication").setView(form).setNegativeButton("Cancel",null).create()
+        search.addTextChangedListener(watch{update()});list.setOnItemClickListener{_,_,i,_->dialog.dismiss();if(i==0)openProfile(JSONObject())else{
+            val item=matches[i-1];val strengths=item.getJSONArray("strength_options")
+            if(strengths.length()==0)openProfile(JSONObject().put("catalog_id",item.getString("catalog_id")))else AlertDialog.Builder(a).setTitle(item.getString("medication_name")+" · strength")
+                .setItems((0 until strengths.length()).map{strengths.getString(it)}.toTypedArray()){_,n->openProfile(JSONObject().put("catalog_id",item.getString("catalog_id")).put("strength",strengths.getString(n)))}
+                .setNegativeButton("Enter another strength"){_,_->openProfile(JSONObject().put("catalog_id",item.getString("catalog_id")))}.show()
+        }};dialog.show()
+    }
+    private fun openProfile(args:JSONObject){try{store.prepareMedication(args);screen="Medications";render()}catch(e:Exception){error(e.message)}}
+    private fun chooseDose(){val p=store.medications();if(p.isEmpty()){screen="Medications";render();catalog()}else if(p.size==1)quickDose(p[0])else AlertDialog.Builder(a).setTitle("Which medication?").setItems(p.map{it.optString("medication_name")+" · "+it.optString("strength")}.toTypedArray()){_,i->quickDose(p[i])}.show()}
+    private fun quickDose(p:JSONObject,scheduled:String=""){try{
+        if(store.draft()?.optString("kind")=="medication"){screen="Assistant";render();error("Review and save your unfinished dose, or discard it before logging another dose.");return}
+        store.prepare(JSONObject().put("kind","medication").put("profile_id",p.getString("id")).apply{if(scheduled.isNotBlank())put("scheduled_for",scheduled)});screen="Assistant";render()
+    }catch(e:Exception){error(e.message)}}
+    private fun history(){body.addView(label("Your saved record",24f,bold=true));gap(8);body.addView(label("Planned and actual times stay separate. A dose stays unconfirmed until you save it.",16f,muted))
+        if(store.entries().isEmpty()){gap(40);body.addView(label("No entries yet",25f,bold=true));body.addView(label("Your saved doses and symptoms will appear here.",16f,muted))}
+        for(e in store.entries())row(if(e.optString("kind")=="medication")e.optString("medication_name")else"Symptoms",EntryDraft.summary(e)+(if(e.optString("scheduled_for").isBlank())""else"\nPlanned: "+e.optString("scheduled_for"))){editHistory(e)}
+    }
+    private fun editHistory(e:JSONObject){val form=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(16))}
+        for(k in if(e.optString("kind")=="medication")listOf("medication_name","dose","time","notes")else listOf("symptoms","severity","time","notes")){form.addView(label(EntryStore.fields[k].orEmpty(),13f,muted));val f=input("",e.optString(k));f.addTextChangedListener(watch{e.put(k,f.text.toString())});form.addView(f)}
+        val d=AlertDialog.Builder(a).setTitle("Review saved entry").setView(ScrollView(a).apply{addView(form)}).setPositiveButton("Save changes",null).setNegativeButton("Cancel",null).create()
+        d.setOnShowListener{d.getButton(-1).setOnClickListener{try{store.save(e);d.dismiss();render()}catch(ex:Exception){error(ex.message)}}};d.show()
+    }
+    private fun voice(){body.addView(label("Ready to listen.",28f,bold=true));gap(8);body.addView(label("Tell me when you took it, or how you feel.",16f,muted))
+        body.addView(action(if(active())"Stop conversation"else"Start conversation",true){if(active())stop()else talk("")})
+        section("Conversation");transcript=label(store.conversation().joinToString("\n\n").ifBlank{"Your conversation will appear here."},17f).apply{setTextIsSelectable(true)}
+        transcriptScroll=ScrollView(a).apply{addView(transcript)};body.addView(transcriptScroll,LinearLayout.LayoutParams(-1,dp(210)));draft()
+        body.addView(action("Log a dose without voice"){chooseDose()});body.addView(action("Write a symptom entry"){store.prepare(JSONObject().put("kind","symptom"));render()})
+        section("Continue unfinished work")
+        for((name,kind)in listOf("Medication dose" to "medication","Symptoms" to "symptom","Medication setup" to "medication_setup"))body.addView(action(name){store.switchDraft(kind);render()})
+    }
+    fun updateConversation(){transcript?.text=store.conversation().joinToString("\n\n");transcriptScroll?.post{transcriptScroll?.fullScroll(View.FOCUS_DOWN)}}
+    private fun fieldName(k:String)=MedicationLogic.profileFields[k]?:EntryStore.fields[k]?:k
+    private fun missing(d:JSONObject)=if(d.optString("kind")=="medication_setup")MedicationLogic.missing(d)else EntryDraft.missingFields(d)
+    private fun draft(){val d=store.draft()?:return;val setup=d.optString("kind")=="medication_setup";section(if(setup)"Review medication setup"else"Review your entry")
+        val info=label("",15f,Color.rgb(128,207,188));body.addView(info);val saveButton=action(if(setup)"Save medication"else"Save entry",true){save(d)}
+        fun ready(){val m=missing(d);info.text=if(m.isEmpty())"Ready for your review"else"Still needed: "+m.joinToString(", "){fieldName(it)};saveButton.isEnabled=m.isEmpty();saveButton.alpha=if(saveButton.isEnabled)1f else .4f};ready()
+        val linked=d.optString("profile_id").isNotBlank()
+        if(!setup&&d.optString("kind")=="medication"&&linked){gap(14);body.addView(label(d.optString("medication_name"),24f,bold=true));body.addView(label(d.optString("strength"),16f,muted))}
+        if(!setup)body.addView(action("Use current time"){d.put("time",ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z")));store.updateDraft(d);render()})
+        val keys=if(setup)MedicationLogic.profileFields.keys.toList()else if(d.optString("kind")=="symptom")listOf("symptoms","time","severity","notes")else if(linked)listOf("dose_amount","time","notes")else listOf("medication_name","dose","time","notes")
+        for(k in keys){gap(12);body.addView(label(fieldName(k),13f,muted));val f=input(if(k=="schedule")"08:00, 14:00, 20:00 (optional)"else"Not provided",d.optString(k)).apply{contentDescription=fieldName(k)}
+            f.addTextChangedListener(watch{d.put(k,f.text.toString().take(2000));if(k=="dose_amount")d.put("dose",d.optString("dose_amount")+" • "+d.optString("strength"));try{store.updateDraft(d)}catch(_:Exception){status.text="Draft changes could not be kept"};ready()});body.addView(f)}
+        if(setup){gap(12);body.addView(label("Strength is the amount in one capsule/tablet. Amount each time is how many you take. Planned times are optional; reminder notifications are not enabled.",13f,muted))}
+        body.addView(saveButton);body.addView(action("Discard this draft"){AlertDialog.Builder(a).setTitle("Discard this draft?").setMessage("Saved history and other unfinished drafts will be kept.").setPositiveButton("Discard"){_,_->store.discardDraft();render()}.setNegativeButton("Keep",null).show()})
+    }
+    fun error(message:String?){AlertDialog.Builder(a).setTitle("Please review").setMessage(message?:"The action could not be completed. Your records are kept.").setPositiveButton("OK",null).show()}
+}
