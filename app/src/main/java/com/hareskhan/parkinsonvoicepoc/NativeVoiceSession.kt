@@ -248,6 +248,11 @@ class NativeVoiceSession(
             }
         if (result.optString("status") == "draft_ready_awaiting_user_review")
             onLine("App: Entry filled in below. Review it, correct anything, then tap Save Entry. It is not saved to history yet.")
+        if (result.optString("status") == "draft_needs_details") {
+            val fields = result.getJSONArray("missing_fields")
+            val labels = (0 until fields.length()).map { EntryStore.fields[fields.getString(it)].orEmpty() }
+            onLine("App: Draft updated. Still needed: " + labels.joinToString(", ") + ".")
+        }
         send(JSONObject().put("type", "conversation.item.create").put("item", JSONObject()
             .put("type", "function_call_output").put("call_id", callId).put("output", result.toString())))
         return true
@@ -260,7 +265,7 @@ class NativeVoiceSession(
     }
 
     fun entrySaved(entry: JSONObject) = queue {
-        onLine("App: Saved to history: " + entry.toString())
+        onLine("App: Saved to history: " + EntryDraft.summary(entry))
         send(JSONObject().put("type", "conversation.item.create").put("item", JSONObject()
             .put("type", "message").put("role", "user").put("content", JSONArray().put(JSONObject()
                 .put("type", "input_text").put("text", "App status: the user tapped Save and this entry is now saved to local history: " + entry.toString())))))
@@ -269,8 +274,10 @@ class NativeVoiceSession(
     private fun configuration(): JSONObject {
         val props = JSONObject().put("kind", JSONObject().put("type", "string").put("enum", JSONArray(listOf("medication", "symptom"))))
         for ((field, label) in EntryStore.fields) props.put(field, JSONObject().put("type", "string").put("description", label))
+        props.put("reference_entry_id", JSONObject().put("type", "string").put("description", "ID of a saved medication entry explicitly referred to by the user, such as the second dose of the same medication. Use only an unambiguous ID from recent_saved_entries. Copies medication name, never time."))
+        props.put("use_same_dose", JSONObject().put("type", "boolean").put("description", "True only if the user explicitly confirms the same dose amount as reference_entry_id. Otherwise omit."))
         val tools = JSONArray().put(JSONObject().put("type", "function").put("name", "prepare_entry")
-            .put("description", "Fill or correct the editable draft from the user's report. This does not save to confirmed history. Include kind on every call. All fields must be text strings; omit unknown fields. New fields merge into the current draft; unchanged fields should be omitted. Never invent missing details.")
+            .put("description", "Fill or correct the editable draft from the user's report. This does not save to confirmed history. Include kind on every call. Entry field values must be text strings; use_same_dose is a boolean. Omit unknown fields. New fields merge into the current draft; unchanged fields should be omitted. Never invent missing details. Check the returned ready_to_save and ask next_question if false.")
             .put("parameters", JSONObject().put("type", "object").put("properties", props).put("required", JSONArray(listOf("kind"))).put("additionalProperties", false)))
             .put(JSONObject().put("type", "function").put("name", "remember_name")
                 .put("description", "Remember the name the user gives you on this phone.")
@@ -291,7 +298,15 @@ class NativeVoiceSession(
             On invalid arguments, correct your tool call using already confirmed details once. On storage failure, explain briefly and stop retrying.
             Never describe a correction as applied unless prepare_entry returned success. Describe only values in the returned entry.
             Include kind on every prepare_entry call, including corrections. Send all field values as strings and omit unknown fields.
-            A prepared draft is NOT a confirmed history entry. Say it is filled in and ask the user to review and tap Save.
+            The app returns ready_to_save, missing_fields, and next_question. If ready_to_save is false, ask next_question only; NEVER offer Save yet.
+            Required medication fields: medication_name, dose amount, time. Required symptom fields: symptoms and time. Severity, frequency and notes are optional.
+            Preserve reported time words: for a symptom report saying 'normal today', put time='today (exact time not specified)'. Do not invent a clock time.
+            If the user says 'now', record their word 'now'. If no time was reported, ask when; never default an actual dose to the current time.
+            'Second dose' is an ordinal, not a dose amount. Keep that detail in notes and ask for the amount if missing.
+            For 'second dose' or 'same medication', use reference_entry_id only when the referenced saved medication is unambiguous. Otherwise ask which medication.
+            Use use_same_dose=true only after explicit confirmation of the same amount. Never copy the old time, symptoms or optional fields into a new dose.
+            New doses are separate drafts with new IDs. Never overwrite an earlier saved dose. Referencing a saved entry only helps fill the new draft.
+            A prepared draft is NOT a confirmed history entry. Only when ready_to_save=true, ask the user to review and tap Save.
             Only an App status confirming a successful Save establishes that an entry was saved to history.
             Never say you have saved anything based on conversation alone. Do not infer dose, frequency, severity, or medication names.
             Retain reported date/time wording. If it is unclear, ask briefly. Current device date/time: ${java.time.ZonedDateTime.now()}.

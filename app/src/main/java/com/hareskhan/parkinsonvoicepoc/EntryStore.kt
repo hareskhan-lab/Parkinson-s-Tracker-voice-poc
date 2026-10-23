@@ -59,7 +59,7 @@ class EntryStore(context: Context) {
     @Synchronized fun name(): String = data.optString("name")
     @Synchronized fun conversation(): List<String> {
         val rows = data.optJSONArray("conversation") ?: JSONArray()
-        return (0 until rows.length()).map { rows.getString(it) }
+        return (0 until rows.length()).map { EntryDraft.displayLine(rows.getString(it)) }
     }
     @Synchronized fun appendConversation(line: String) {
         val rows = JSONArray()
@@ -77,16 +77,22 @@ class EntryStore(context: Context) {
         return (0 until array.length()).map { JSONObject(array.getJSONObject(it).toString()) }.reversed()
     }
     @Synchronized fun prepare(args: JSONObject): JSONObject {
-        val draft = EntryDraft.merge(args, draft())
+        val previous = draft()
+        val referenceId = args.optString("reference_entry_id").takeUnless { args.isNull("reference_entry_id") }
+            .orEmpty().ifBlank { previous?.optString("reference_entry_id").orEmpty() }
+        val reference = if (referenceId.isBlank()) null else {
+            entries().find { it.optString("id") == referenceId }
+                ?: throw IllegalArgumentException("Referenced entry was not found. Use an ID from recent saved entries.")
+        }
+        val draft = EntryDraft.merge(args, previous, reference)
         write(copy().put("draft", draft))
         return draft
     }
     @Synchronized fun updateDraft(draft: JSONObject) { write(copy().put("draft", draft)) }
     @Synchronized fun discardDraft() { val next = copy(); next.remove("draft"); write(next) }
     @Synchronized fun save(entry: JSONObject) {
-        require(entry.optString("time").isNotBlank()) { "Please add the date and time." }
-        val essential = if (entry.optString("kind") == "medication") "medication_name" else "symptoms"
-        require(entry.optString(essential).isNotBlank()) { "Please add ${fields[essential]?.lowercase()}." }
+        val missing = EntryDraft.missingFields(entry)
+        require(missing.isEmpty()) { "Please add: " + missing.joinToString(", ") { fields[it].orEmpty() } + "." }
         val next = copy()
         val original = next.optJSONArray("entries") ?: JSONArray()
         val rows = JSONArray()

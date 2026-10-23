@@ -194,8 +194,7 @@ class MainActivity : Activity() {
                             throw e
                         }
                         runOnUiThread { if (!isDestroyed) refreshDraft() }
-                        JSONObject().put("status", "draft_ready_awaiting_user_review")
-                            .put("entry", prepared).put("message", "Fields filled in. The user can correct them and tap Save; NOT saved to confirmed history yet.")
+                        EntryDraft.result(prepared)
                     }
                     else -> JSONObject().put("status", "unsupported_tool")
                 }
@@ -261,10 +260,21 @@ class MainActivity : Activity() {
         }
         draftPanel.addView(TextView(this).apply { text = "Review ${draft.optString("kind")} draft"; textSize = 23f })
         draftPanel.addView(TextView(this).apply { text = "Correct anything below, or tell the assistant what to change. Tap Save when ready."; textSize = 17f })
+        val readiness = TextView(this).apply { textSize = 18f }
+        draftPanel.addView(readiness)
+        val saveButton = Button(this).apply { text = "Save Entry"; textSize = 21f; minHeight = 64 }
+        fun updateReadiness() {
+            val missing = EntryDraft.missingFields(draft)
+            readiness.text = if (missing.isEmpty()) "Ready to review and save."
+                else "Still needed: " + missing.joinToString(", ") { EntryStore.fields[it].orEmpty() } + ". Tell the assistant or fill in the fields below."
+            saveButton.isEnabled = missing.isEmpty()
+        }
+        updateReadiness()
         entryFields(draftPanel, draft) {
             try { records.updateDraft(draft) } catch (_: Exception) { status.text = "Could not keep draft changes. Please retry Save." }
+            updateReadiness()
         }
-        draftPanel.addView(Button(this).apply {
+        draftPanel.addView(saveButton.apply {
             text = "Save Entry"; textSize = 21f; minHeight = 64
             setOnClickListener {
                 try {
