@@ -15,7 +15,8 @@ class SnoozeActivity : Activity() {
     private lateinit var message: TextView
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32,24,32,24) }
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isFocusableInTouchMode = true; setPadding(32,24,32,24) }
         form.addView(TextView(this).apply { text = "Snooze reminder"; textSize = 24f })
         form.addView(TextView(this).apply { text = "Choose minutes or a time. This postpones this alert only. Your medication schedule stays the same." })
         field = EditText(this).apply { hint = "60 minutes or until 4 PM"; setSingleLine(); setText(state?.getString("input").orEmpty()) }

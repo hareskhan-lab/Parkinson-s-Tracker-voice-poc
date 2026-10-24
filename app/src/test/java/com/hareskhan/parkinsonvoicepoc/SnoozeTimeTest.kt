@@ -19,7 +19,7 @@ class SnoozeTimeTest {
         assertEquals(now.plusDays(1).withHour(4).toInstant().toEpochMilli(),SnoozeTime.resolve("until 4 am",now))
     }
     @Test fun invalidOrAmbiguousInput() {
-        for (s in listOf("0","-1","1441","until 4","until 13 pm","4:99 pm","9999999999999999999999","take dose")) {
+        for (s in listOf("0","-1","1.5","1,5","1441","until 4","until 13 pm","4:99 pm","9999999999999999999999","take dose")) {
             try { SnoozeTime.resolve(s,now); fail("Accepted $s") } catch (_: IllegalArgumentException) {} catch (_: IllegalStateException) {}
         }
     }
