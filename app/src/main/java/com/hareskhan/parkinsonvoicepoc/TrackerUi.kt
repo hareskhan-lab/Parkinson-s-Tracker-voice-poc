@@ -28,6 +28,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     private val blue=Color.rgb(67,129,242)
     val status=label("Ready when you are",12f,muted)
     private lateinit var body:LinearLayout
+    private var setupWizard:MedicationSetupWizard?=null
     private var transcript:TextView?=null
     private var transcriptScroll:ScrollView?=null
     init { a.window.statusBarColor=bg; a.window.navigationBarColor=bg; a.window.decorView.systemUiVisibility=0; render() }
@@ -64,7 +65,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         (status.parent as? ViewGroup)?.removeView(status);status.setPadding(dp(24),0,dp(24),dp(10));root.addView(status)
         body=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(8),dp(24),dp(28))}
         root.addView(ScrollView(a).apply{isFillViewport=true;addView(body)},LinearLayout.LayoutParams(-1,0,1f))
-        when(screen){"Home"->home();"Medications"->medications();"History"->history();else->voice()}
+        when(screen){"Home"->home();"Medications"->medications();"History"->history();"Medication setup"->{ if(setupWizard==null)startSetup(false) else setupWizard!!.render(body) };else->voice()}
         rule(root)
         val nav=LinearLayout(a).apply{setPadding(dp(12),dp(8),dp(12),dp(8))}
         for((name,target)in listOf("Home" to "Home","Meds" to "Medications","History" to "History","Voice" to "Assistant")) nav.addView(Button(a).apply{
@@ -105,20 +106,17 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     }
     private fun input(hint:String,value:String)=EditText(a).apply{textSize=19f;setTextColor(white);setHintTextColor(muted);setText(value);this.hint=hint;minHeight=dp(56);setPadding(dp(4),dp(10),dp(4),dp(12));backgroundTintList=ColorStateList.valueOf(muted)}
     private fun watch(fn:()->Unit)=object:TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){};override fun afterTextChanged(s:Editable?){fn()}}
-    private fun catalog(){
-        val form=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(8))};val search=input("Search brand or generic","");val list=ListView(a)
-        var matches=MedicationCatalog.all()
-        fun update(){matches=MedicationCatalog.search(search.text.toString());list.adapter=ArrayAdapter(a,android.R.layout.simple_list_item_1,listOf("Use a custom medication")+matches.map{it.getString("medication_name")+"\n"+it.getString("generic_name")})}
-        form.addView(search);form.addView(list,LinearLayout.LayoutParams(-1,dp(380)));update()
-        val dialog=AlertDialog.Builder(a).setTitle("Choose your medication").setView(form).setNegativeButton("Cancel",null).create()
-        search.addTextChangedListener(watch{update()});list.setOnItemClickListener{_,_,i,_->dialog.dismiss();if(i==0)openProfile(JSONObject())else{
-            val item=matches[i-1];val strengths=item.getJSONArray("strength_options")
-            if(strengths.length()==0)openProfile(JSONObject().put("catalog_id",item.getString("catalog_id")))else AlertDialog.Builder(a).setTitle(item.getString("medication_name")+" · strength")
-                .setItems((0 until strengths.length()).map{strengths.getString(it)}.toTypedArray()){_,n->openProfile(JSONObject().put("catalog_id",item.getString("catalog_id")).put("strength",strengths.getString(n)))}
-                .setNegativeButton("Enter another strength"){_,_->openProfile(JSONObject().put("catalog_id",item.getString("catalog_id")))}.show()
-        }};dialog.show()
+    private fun startSetup(renderNow:Boolean=true){
+        screen="Medication setup"
+        setupWizard=MedicationSetupWizard(a,store,{render()},{screen="Medications";render()},
+            {entry->screen="Medications";setupWizard=null;save(entry)},
+            {screen="Assistant";setupWizard=null;talk("set up the medication not found in the catalog without keyboard entry")})
+        if(renderNow)render()else setupWizard!!.render(body)
     }
-    private fun openProfile(args:JSONObject){try{store.prepareMedication(args);screen="Medications";render()}catch(e:Exception){error(e.message)}}
+    private fun catalog(){
+        try{if(active())stop();store.switchDraft("medication_setup");startSetup()}catch(e:Exception){error(e.message)}
+    }
+    private fun openProfile(args:JSONObject){try{if(active())stop();store.prepareMedication(args);startSetup()}catch(e:Exception){error(e.message)}}
     private fun chooseDose(){val p=store.medications();if(p.isEmpty()){screen="Medications";render();catalog()}else if(p.size==1)quickDose(p[0])else AlertDialog.Builder(a).setTitle("Which medication?").setItems(p.map{it.optString("medication_name")+" · "+it.optString("strength")}.toTypedArray()){_,i->quickDose(p[i])}.show()}
     private fun quickDose(p:JSONObject,scheduled:String=""){try{
         if(store.draft()?.optString("kind")=="medication"){screen="Assistant";render();error("Review and save your unfinished dose, or discard it before logging another dose.");return}
@@ -145,6 +143,12 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     private fun fieldName(k:String)=MedicationLogic.profileFields[k]?:EntryStore.fields[k]?:k
     private fun missing(d:JSONObject)=if(d.optString("kind")=="medication_setup")MedicationLogic.missing(d)else EntryDraft.missingFields(d)
     private fun draft(){val d=store.draft()?:return;val setup=d.optString("kind")=="medication_setup";section(if(setup)"Review medication setup"else"Review your entry")
+        if(setup){
+            body.addView(label(d.optString("medication_name").ifBlank{"Choose your medication"},24f,bold=true))
+            for(key in listOf("strength","dose_amount","frequency"))body.addView(label(d.optString(key).ifBlank{"Not selected"},16f,muted))
+            body.addView(action("Continue guided setup",true){startSetup()})
+            return
+        }
         val info=label("",15f,Color.rgb(128,207,188));body.addView(info);val saveButton=action(if(setup)"Save medication"else"Save entry",true){save(d)}
         fun ready(){val m=missing(d);info.text=if(m.isEmpty())"Ready for your review"else"Still needed: "+m.joinToString(", "){fieldName(it)};saveButton.isEnabled=m.isEmpty();saveButton.alpha=if(saveButton.isEnabled)1f else .4f};ready()
         val linked=d.optString("profile_id").isNotBlank()

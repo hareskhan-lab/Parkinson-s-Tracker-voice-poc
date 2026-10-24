@@ -8,7 +8,7 @@ import java.util.UUID
 
 object MedicationLogic {
     val profileFields = linkedMapOf("medication_name" to "Medication name", "strength" to "Strength per capsule / tablet",
-        "dose_amount" to "Amount each time", "frequency" to "How often", "schedule" to "Planned times (24-hour, comma separated)", "notes" to "Notes")
+        "dose_amount" to "Amount per dose", "frequency" to "How often", "schedule" to "Planned times (24-hour, comma separated)", "notes" to "Notes")
     fun profile(args: JSONObject, previous: JSONObject? = null): JSONObject {
         val next = previous?.let { JSONObject(it.toString()) } ?: JSONObject().put("id", UUID.randomUUID().toString())
             .put("kind", "medication_setup").put("created_at", System.currentTimeMillis())
