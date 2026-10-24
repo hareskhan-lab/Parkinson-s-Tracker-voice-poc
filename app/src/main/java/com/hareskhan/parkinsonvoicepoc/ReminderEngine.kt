@@ -28,7 +28,11 @@ object ReminderEngine {
     private fun schedule(c:Context,key:String,at:Long):Boolean {
         val p=pi(c,key)
         // A user-visible alarm-clock alarm wakes through idle; no silent inexact fallback for medication alerts.
-        return try{manager(c).setAlarmClock(AlarmManager.AlarmClockInfo(at,PendingIntent.getActivity(c,0,launch(c),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)),p);true}catch(_:SecurityException){false}
+        return try{
+            if(key=="refresh")manager(c).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,p)
+            else manager(c).setAlarmClock(AlarmManager.AlarmClockInfo(at,PendingIntent.getActivity(c,0,launch(c),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)),p)
+            true
+        }catch(_:SecurityException){false}
     }
     @Synchronized fun rebuild(c:Context){
         channel(c);val pref=prefs(c);val old=pref.getStringSet("scheduled",emptySet())!!.toSet()
