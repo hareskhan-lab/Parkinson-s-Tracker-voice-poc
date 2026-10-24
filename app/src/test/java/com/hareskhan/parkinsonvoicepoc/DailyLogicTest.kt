@@ -54,6 +54,12 @@ class DailyLogicTest {
         assertFalse(changed.optBoolean("dose_reminders"));assertEquals("off",changed.optString("meal_reminders","off"))
         assertTrue(old.getBoolean("dose_reminders"))
     }
+    @Test fun editingActualTimeOrMealOffsetInvalidatesAnOldSnooze(){
+        assertEquals(1600L,ReminderPlan.deliveryTime(1000L,1600L,1000L))
+        assertEquals(3000L,ReminderPlan.deliveryTime(3000L,1600L,1000L))
+        assertEquals(500L,ReminderPlan.deliveryTime(500L,1600L,1000L))
+        assertEquals(1000L,ReminderPlan.deliveryTime(1000L,1600L,Long.MIN_VALUE))
+    }
     @Test fun proteinUnknownIsDistinctFromZeroAndFutureMealIsRejected(){
         val e=JSONObject().put("kind","meal").put("label","Lunch").put("start_ms",1000)
         assertFalse(DailyLogic.validate(e,2000).has("protein_g"))

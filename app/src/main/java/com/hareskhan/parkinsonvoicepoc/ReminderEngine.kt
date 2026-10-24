@@ -44,7 +44,10 @@ object ReminderEngine {
             val events=ReminderPlan.events(store.medications(),store.entries(),now)
             val valid=events.map{it.key}.toSet()
             val edit=pref.edit()
-            for((k,_)in pref.all)if(k.startsWith("snooze:")&&k.removePrefix("snooze:") !in valid){edit.remove(k);c.getSystemService(NotificationManager::class.java).cancel(k.removePrefix("snooze:"),1)}
+            for((k,_)in pref.all)if(k.startsWith("snooze:")){
+                val eventKey=k.removePrefix("snooze:");val event=events.find{it.key==eventKey}
+                if(event==null || pref.getLong("snooze_base:"+eventKey,Long.MIN_VALUE)!=event.at){edit.remove(k).remove("snooze_base:"+eventKey);c.getSystemService(NotificationManager::class.java).cancel(eventKey,1)}
+            }
             edit.apply()
             // Cancel displayed alarms which no longer correspond to an unconfirmed event.
             val nm=c.getSystemService(NotificationManager::class.java)
@@ -52,7 +55,7 @@ object ReminderEngine {
                 val event=events.find{it.key==n.tag}
                 if(event==null || event.at!=n.notification.`when`)nm.cancel(n.tag,n.id)
             }
-            val future=events.map{e->e to (pref.getLong("snooze:"+e.key,0).takeIf{it>ms}?:e.at)}.filter{it.second>ms}.sortedBy{it.second}.take(100)
+            val future=events.map{e->e to ReminderPlan.deliveryTime(e.at,pref.getLong("snooze:"+e.key,0),pref.getLong("snooze_base:"+e.key,Long.MIN_VALUE))}.filter{it.second>ms}.sortedBy{it.second}.take(100)
             for((e,at) in future)if(schedule(c,e.key,at))scheduled.add(e.key)
             if(events.any{it.type=="dose"||it.key.startsWith("before:")}){
                 val refresh=now.toLocalDate().plusDays(1).atStartOfDay(now.zone).plusMinutes(1).toInstant().toEpochMilli()
@@ -89,10 +92,10 @@ object ReminderEngine {
         val store=EntryStore(c);val e=ReminderPlan.events(store.medications(),store.entries(),ZonedDateTime.now()).find{it.key==key}
         if(i.action=="snooze"){
             nm.cancel(key,1)
-            if(e!=null&&exact(c)){val at=System.currentTimeMillis()+600000; prefs(c).edit().putLong("snooze:$key",at).apply();rebuild(c)}
+            if(e!=null&&exact(c)){val at=System.currentTimeMillis()+600000; prefs(c).edit().putLong("snooze:$key",at).putLong("snooze_base:$key",e.at).apply();rebuild(c)}
             return
         }
-        if(e!=null && maxOf(e.at,prefs(c).getLong("snooze:$key",0))<=System.currentTimeMillis()+1000){prefs(c).edit().remove("snooze:$key").apply();notify(c,e)}
+        if(e!=null && ReminderPlan.deliveryTime(e.at,prefs(c).getLong("snooze:$key",0),prefs(c).getLong("snooze_base:$key",Long.MIN_VALUE))<=System.currentTimeMillis()+1000){prefs(c).edit().remove("snooze:$key").remove("snooze_base:$key").apply();notify(c,e)}
         rebuild(c)
     }
 }

@@ -30,6 +30,9 @@ object DailyLogic {
 
 data class ReminderEvent(val key:String,val at:Long,val type:String,val profileId:String,val scheduled:String,val title:String,val text:String)
 object ReminderPlan {
+    fun deliveryTime(eventAt:Long,snoozedUntil:Long,snoozedFrom:Long):Long =
+        if(snoozedFrom==eventAt && snoozedUntil>eventAt)snoozedUntil else eventAt
+
     fun daily(p:JSONObject)=p.optString("frequency")=="Once a day" || Regex("(?:[2-9]|[1-9][0-9]+) times a day").matches(p.optString("frequency"))
 
     fun events(profiles:List<JSONObject>,entries:List<JSONObject>,now:ZonedDateTime):List<ReminderEvent> {
