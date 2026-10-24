@@ -14,7 +14,15 @@ import java.time.*
 class DailyUi(private val a:Activity,private val store:EntryStore,private val redraw:()->Unit){
     private val white=Color.rgb(245,246,247);private val muted=Color.rgb(157,163,170)
     private fun text(s:String,size:Float=17f)=TextView(a).apply{text=s;textSize=size;setTextColor(white);setPadding(12,12,12,12)}
-    private fun button(s:String,f:()->Unit)=Button(a).apply{text=s;isAllCaps=false;textSize=18f;minimumHeight=(64*a.resources.displayMetrics.density).toInt();setTextColor(white);setOnClickListener{f()}}
+    private fun button(s:String,f:()->Unit)=Button(a).apply{
+        val density=a.resources.displayMetrics.density
+        text=s;isAllCaps=false;textSize=18f;minimumHeight=(64*density).toInt();setTextColor(white)
+        gravity=android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+        setPadding((16*density).toInt(),(12*density).toInt(),(16*density).toInt(),(12*density).toInt())
+        background=android.graphics.drawable.GradientDrawable().apply{setColor(Color.rgb(34,37,41));cornerRadius=8*density}
+        layoutParams=LinearLayout.LayoutParams(-1,-2).apply{topMargin=(10*density).toInt()}
+        setOnClickListener{f()}
+    }
     private fun error(e:Exception){AlertDialog.Builder(a).setTitle("Please review").setMessage(e.message).setPositiveButton("OK",null).show()}
     private fun save(e:JSONObject){try{store.saveDaily(e);redraw()}catch(ex:Exception){error(ex)}}
     fun render(body:LinearLayout){
