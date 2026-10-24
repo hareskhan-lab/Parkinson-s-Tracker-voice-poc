@@ -112,11 +112,15 @@ else:raise AssertionError('Background alarm did not deliver')
 (out/'notification-evidence.txt').write_text(notifications)
 adb('shell','cmd','statusbar','expand-notifications');time.sleep(1)
 capture('phone-background-alarm','Test reminder')
-tap_text('Snooze 10 min',True)
+tap_text('Snooze…',True)
+capture('phone-custom-snooze','Snooze reminder')
+tap_text('60 minutes')
+capture('phone-snooze-confirm','Only this reminder will be postponed.')
+tap_text('Snooze')
 alarms=adb('shell','dumpsys','alarm').decode();(out/'alarm-evidence.txt').write_text(alarms)
 blocks=re.findall(r'(?ms)^    RTC_WAKEUP #\d+: Alarm\{[^\n]*com\.hareskhan\.parkinsonvoicepoc[^\n]*\n.*?(?=^    [A-Z_]+ #|\Z)',alarms)
 now_ms=int(adb('shell','date','+%s').strip())*1000
-assert any(540000 <= int(re.search(r'origWhen[ =]+(\d{10,})',b).group(1))-now_ms <= 605000 for b in blocks), 'No 10-minute snoozed alarm pending'
+assert any(3540000 <= int(re.search(r'origWhen[ =]+(\d{10,})',b).group(1))-now_ms <= 3605000 for b in blocks), 'No 60-minute snoozed alarm pending'
 adb('shell','cmd','statusbar','collapse');time.sleep(1)
 launch()
 adb('shell','wm','size','1800x2200');adb('shell','wm','density','320');launch()
@@ -126,3 +130,4 @@ tap(find('Crexont. 70 / 280 mg · 2 capsules\nOnce a day','content-desc'))
 tap_text('Review or change setup');capture('unfolded-setup-review','Does this look right?')
 tap_text('History');capture('unfolded-history','2 capsules');tap_text('Voice');capture('unfolded-voice','Ready to listen.')
 print('Tap-only setup, clock selection, editable review, draft restore, persistence and dose logging passed; keyboard stayed closed.')
+

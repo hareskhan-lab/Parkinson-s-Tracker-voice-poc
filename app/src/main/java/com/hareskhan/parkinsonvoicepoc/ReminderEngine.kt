@@ -69,15 +69,32 @@ object ReminderEngine {
     fun notify(c:Context,e:ReminderEvent){
         if(!allowed(c))return
         val content=PendingIntent.getActivity(c,e.key.hashCode(),launch(c,e).setData(Uri.parse("tracker-reminder://open/"+Uri.encode(e.key))),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val snooze=PendingIntent.getActivity(c,e.key.hashCode(),Intent(c,SnoozeActivity::class.java).setData(Uri.parse("tracker-reminder://snooze/"+Uri.encode(e.key))).putExtra("key",e.key).putExtra("base",e.at),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b=Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(e.title).setContentText(e.text)
             .setStyle(Notification.BigTextStyle().bigText(e.text)).setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setWhen(e.at).setContentIntent(content).setAutoCancel(true).setTimeoutAfter(30*60000L)
             .addAction(Notification.Action.Builder(null,if(e.type=="dose")"Log dose"else"Open tracker",content).build())
-            .addAction(Notification.Action.Builder(null,"Snooze 10 min",pi(c,e.key,"snooze")).build())
+            .addAction(Notification.Action.Builder(null,"Snooze…",snooze).build())
             .addAction(Notification.Action.Builder(null,"Dismiss",pi(c,e.key,"dismiss")).build())
         val n=b.build();n.flags=n.flags or Notification.FLAG_INSISTENT
         // Insistent alarm sound stops when the notification is opened, dismissed or snoozed.
         c.getSystemService(NotificationManager::class.java).notify(e.key,1,n)
+    }
+    @Synchronized fun snoozeUntil(c:Context,key:String,base:Long,at:Long){
+        check(at>System.currentTimeMillis()){ "Choose a future snooze time." }
+        check(exact(c)&&allowed(c)){ "Allow notifications and Alarms & reminders first." }
+        if(key=="test"){
+            check(schedule(c,key,at)){ "Could not schedule the test reminder." }
+        }else{
+            val store=EntryStore(c)
+            val e=ReminderPlan.events(store.medications(),store.entries(),ZonedDateTime.now()).find{it.key==key}
+            check(e!=null && e.at==base){ "This reminder changed or was completed. Open the tracker to review it." }
+            check(schedule(c,key,at)){ "Could not schedule the reminder." }
+            prefs(c).edit().putLong("snooze:$key",at).putLong("snooze_base:$key",base).apply()
+            val keys=prefs(c).getStringSet("scheduled",emptySet())!!.toMutableSet();keys.add(key)
+            prefs(c).edit().putStringSet("scheduled",keys).apply()
+        }
+        c.getSystemService(NotificationManager::class.java).cancel(key,1)
     }
     fun receive(c:Context,i:Intent){
         if(i.action in listOf(Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_TIME_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_MY_PACKAGE_REPLACED,AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)){rebuild(c);return}
@@ -100,3 +117,4 @@ object ReminderEngine {
     }
 }
 class ReminderReceiver:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){try{ReminderEngine.receive(c,i)}catch(_:Exception){android.util.Log.e("TrackerReminders","Could not rebuild reminders; open tracker to review permissions.")}}}
+
