@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:17px system-ui;background:#f5f8fa;color:#193447;margin:14px}#avatar{text-align:center;font-size:76px}#state{text-align:center;font-weight:bold}#log{white-space:pre-wrap;border-radius:12px;background:white;padding:12px;min-height:90px}button{padding:14px;font-size:17px;width:100%;margin-top:10px}</style></head>
+<body><div id="avatar">🩺</div><div id="state">Ready</div><p>AI assistant, not a clinician. Use fictional medication information for testing.</p><div id="log" aria-live="polite">Conversation appears here.</div><button onclick="AndroidVoice.stopConversation()">Stop conversation</button>
+<script>
+function note(message) {
+ const log = document.getElementById('log');
+ log.textContent += '\n' + message;
+}
+</script></body></html>
