@@ -1,44 +1,17 @@
-# Parkinson’s Tracker — Android 0.16
+# Parkinson’s Tracker — Android 0.18
 
-A native voice-first tracker with a dark, high-contrast Home / Medications / History / Assistant interface.
+Native, device-local dose reminders and tap-based activity, sleep and meal records.
 
-## Implemented
-- Tap-only guided medication setup replaces the text form: medication, label strength, amount per dose, frequency, optional planned times, and editable review. Large choices, progress indication and Back controls keep one question visible at a time. Selecting simple answers advances; saving remains explicit.
-- Medication names can be browsed by alphabet groups, without typing a search. Every listed medication has product-specific label strength choices with FDA/DailyMed source URLs. Amantadine separately offers 100 mg capsules, 100 mg tablets, and 50 mg / 5 mL liquid. Strength selection has no generic number, unit or ingredient-count controls; unmatched labels go to voice assistance. Changing form clears the old amount and selects the appropriate amount unit.
-- Amounts, units, frequencies and intervals are selected through buttons and selectors. Clock selectors use spinner mode with keyboard focus blocked. There are no editable text inputs in medication setup. Unlisted medications can be provided through the existing voice assistant instead of a keyboard.
-- Guided answers and step progress are retained in the encrypted draft. Reopening or editing existing setup returns to the saved step or review. Switching medications clears old strength, amount, frequency and planned times before another review.
-- One-time, encrypted medication profiles: confirmed name, strength, amount per dose, frequency, and optional planned clock times.
-- Combination strengths remain separate from amount taken. For example, `70-280 mg` is retained and represented as two ingredient strengths; `2 capsules` is a separate value.
-- A US reference catalog of 29 brand/formulation names with generic names, based on APDA. Strength choices are sourced from product labels in MedicationStrengths.kt; source URLs and review date accompany the choices. This is a reference catalog, not a claim of worldwide completeness or current product availability. Other strengths and unlisted medications use assisted voice entry. No dosing recommendations are generated.
-- Subsequent dose drafts use saved profiles, needing the reported actual time rather than asking for strength, amount and frequency again. A reported one-dose exception does not change setup. Each saved dose snapshots the profile’s strength, amount and version.
-- Real voice tools for saving the current reviewed draft and discarding a specifically confirmed draft. Saving requires explicit confirmation, current draft ID and current draft version; only successful storage permits a saved confirmation.
-- Different draft types are parked and restored when switching between symptoms, doses and setup. Switching does not authorize discarding work.
-- Home shows explicitly configured planned times. Planned times and actual reported times are separate; a scheduled occurrence is only shown taken when a saved dose is explicitly linked to it. No nearest-time inference or silent taken status.
-- Readable conversation receipts, editable history, retained native WebRTC voice capture, encrypted access-token persistence and greeting on launch.
-- Manual setup, manual dose logging, catalog selection and history remain usable without a voice connection.
+- Home → Reminders enables alerts per medication. Both Android notification and Alarms & reminders permissions are required. Nothing is enabled automatically. Scheduled alerts require fixed daily times; weekly/as-needed/interval profiles are not silently treated as daily.
+- High-importance alarm channel uses the alarm sound and vibration, with Log dose, Snooze 10 min and Dismiss. Insistent sound stops when dismissed/opened/snoozed; notification timeout is 30 minutes. Alarm volume, Do Not Disturb, notification/channel settings and Android restrictions still apply. No full-screen takeover or DND override is claimed. Test now and test in one minute support physical-device checks.
+- Alarm-clock alarms wake through idle. Rebuild on launch/resume, data changes, boot, package update, exact-alarm permission grant and time/timezone changes. Snoozed dose/meal events persist across restart/reboot. Logging the linked dose cancels its dose/before-meal alarm and snooze. Changing the actual time moves the after-meal reminder. A small rolling queue avoids vendor alarm-count limits.
+- Optional meal reminder modes: Off (default), Before scheduled dose, After recorded taken dose, Both. Defaults are 180 minutes before / 60 minutes after; tap choices allow changes per medication. A reminder is a preference, never medical permission to eat. Nearby planned doses add a conflict notice. An ambiguous natural-language taken time does not generate an after-meal alarm; use Choose taken date and time.
+- Day tab: start/finish activity; night sleep and naps; earlier/editable start/end dates and analog times; meal type, optional food categories and optional protein grams. Unknown protein is distinct from zero. No food-name-to-protein inference. Records remain in the existing encrypted atomic store and also appear in History; running sessions survive process restart. Duration uses elapsed timestamps across midnight.
+- Generic Log a dose asks which unconfirmed planned dose to link, or Unscheduled dose. This prevents a guessed occurrence from being marked taken. A notification opens a review draft and never saves a dose by itself. Completed linked doses move to Completed today.
+- Product-specific strength choices and analog medication time picker from 0.16–0.17 remain.
 
-## Storage and upgrade behavior
-The existing AES-GCM encrypted AtomicFile and Android Keystore aliases are retained. The application ID is unchanged, versionCode is 16, and versionName is 0.16. Install as an update without uninstalling. Existing entries, conversation, remembered name and token are retained. Old dose strings are not silently converted into a medication profile because earlier test records may be inaccurate; setup requires user review once. Profiles and parked drafts are additive data fields.
+Application ID, persistent signing identity, encrypted file and Android Keystore aliases are unchanged. Version code 18 / version 0.18. Install as Update without uninstalling.
 
-Records remain on this phone, without cloud sync or backup. The voice service processes audio and provided tracker context. Reminder notifications, clinical advice and iOS changes are not included in this Android release.
+Validation: unit tests cover reminder defaults, cross-midnight offsets, exact actual times, cancellation by occurrence, unsupported recurrence, conflicting dose times and invalid activity/sleep/meal values. CI builds/tests/signs, verifies the APK, and runs phone/unfolded tap flows plus a background one-minute alarm delivery and snooze check. CI results must be inspected before claiming these checks passed. Physical Fold 6 locked-screen sound/vibration, DND/channel choices, battery restrictions and reboot behavior remain device acceptance checks.
 
-## Validation
-GitHub Actions runs domain regression tests, builds and verifies the consistently signed APK, then runs an emulator smoke flow at phone and unfolded dimensions. The native smoke flow uses taps only to choose a catalog medication, combination strength, amount, frequency and a clock time; edits and restores an unfinished review; saves the profile; logs a dose; verifies history and persistence after restart; and captures UI screenshots. It checks that the system keyboard stays closed and contains no keyboard text-entry commands. These checks do not establish live speech accuracy on the Fold 6.
-
-## Physical Fold 6 acceptance
-1. Update from 0.13 without uninstalling; verify prior history and access token remain available.
-2. Set up a fictional medication using catalog or voice. Confirm strength, amount per dose and frequency once; review the saved profile.
-3. Log two separate doses by reporting their times. Verify the assistant reuses the confirmed profile and both events appear in history.
-4. Say “save it” for a complete reviewed draft. Verify an app-generated save receipt and a new history entry. Confirm incomplete or stale drafts cannot be falsely reported saved.
-5. Report a one-time amount exception; verify that entry changes but the medication profile and other dose records do not.
-6. Switch from an unfinished symptom entry to medication and back. Verify both drafts remain and no unsupported discard claim occurs.
-7. Record an actual dose against a planned occurrence. Verify both planned and actual times remain visible; other occurrences remain unconfirmed.
-8. Close/reopen, fold/unfold, increase system text size, interrupt network, and test microphone permissions. Confirm history and setup remain accessible.
-9. Request a reminder; verify no notification or alarm is promised. Notifications remain a separate milestone.
-
-## Sources reviewed 2026-10-23
-- https://www.apdaparkinson.org/living-with-parkinsons-disease/treatment-medication/medication/
-- https://dailymed.nlm.nih.gov/dailymed/lookup.cfm?setid=095a08b6-b0b8-4f88-b759-67e8b87287a0
-
-## Input-flow reference
-The Liven public site describes one-question-at-a-time onboarding (https://theliven.com/mental-tests). Its public quiz opening was visually inspected on 2026-10-23: it presents large choice cards. Inspection stopped before its first selection because that selection accepts its terms and policies. No user health data was entered into Liven. The tracker adapts the large-choice and progressive-question pattern; it does not copy Liven branding, questions, marketing or subscription flow.
+Voice transport and credentials are unchanged. Voice context can read recent daily logs; new daily logs are entered through taps in this release.

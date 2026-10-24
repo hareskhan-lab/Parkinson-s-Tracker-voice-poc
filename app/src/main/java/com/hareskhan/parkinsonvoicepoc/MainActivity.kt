@@ -57,7 +57,14 @@ class MainActivity : Activity() {
             onLine = { message -> runOnUiThread { if (!isDestroyed) { try { records.appendConversation(message) } catch (_: Exception) {}; ui.updateConversation() } } },
             onTool = { name, args -> val result = handleTool(name,args); runOnUiThread { if (!isDestroyed && name !in listOf("lookup_medications","get_tracker_context")) { if(name=="prepare_medication") ui.screen="Medications" else if(name=="prepare_entry") ui.screen="Assistant"; ui.render() } }; result },
             userName = { records.name() }, entryContext = { records.voiceContext() })
+        if(intent.hasExtra("reminder_type")){autoGreetingPending=false;ui.openReminder(intent.getStringExtra("reminder_profile").orEmpty(),intent.getStringExtra("reminder_scheduled").orEmpty(),intent.getStringExtra("reminder_type").orEmpty())}
+        ReminderEngine.rebuild(this)
         if (autoGreetingPending && !savedToken.isNullOrBlank() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) prepareAndConnect()
+    }
+    override fun onResume(){super.onResume();if(::ui.isInitialized){ReminderEngine.rebuild(this);ui.render()}}
+    override fun onNewIntent(incoming:android.content.Intent){
+        super.onNewIntent(incoming);setIntent(incoming)
+        if(::ui.isInitialized&&incoming.hasExtra("reminder_type")){stopConversation();ui.openReminder(incoming.getStringExtra("reminder_profile").orEmpty(),incoming.getStringExtra("reminder_scheduled").orEmpty(),incoming.getStringExtra("reminder_type").orEmpty())}
     }
     private fun handleTool(name: String, args: JSONObject): JSONObject = when (name) {
         "remember_name" -> { val n=args.optString("name").trim(); require(n.isNotBlank()); records.setName(n); JSONObject().put("status","name_saved") }
@@ -87,7 +94,8 @@ class MainActivity : Activity() {
         form.addView(field)
         form.addView(Button(this).apply { text="Save access token"; setOnClickListener { try { val value=field.text.toString().trim(); require(value.isNotBlank()); saveAccessToken(value); savedToken=value; field.text.clear(); Toast.makeText(this@MainActivity,"Access token saved",Toast.LENGTH_SHORT).show() } catch(_:Exception) { ui.error("Could not save the access token.") } } })
         form.addView(Button(this).apply { text="Remove saved token"; setOnClickListener { android.app.AlertDialog.Builder(this@MainActivity).setTitle("Remove voice token?").setPositiveButton("Remove") { _,_-> tokenFile.delete(); savedToken=null; stopConversation() }.setNegativeButton("Keep",null).show() } })
-        form.addView(TextView(this).apply { text="Version 0.17 · Android. Records remain encrypted on this phone. Voice uses the AI service. Planned times do not send reminder notifications yet." })
+        form.addView(Button(this).apply{text="Reminders";setOnClickListener{DailyUi(this@MainActivity,records,{ui.render()}).reminders()}})
+        form.addView(TextView(this).apply { text="Version 0.18 · Android. Records remain encrypted on this phone. Voice uses the AI service. Optional alerts are configured under Home → Reminders. Alarm volume and Android permissions affect alerts." })
         android.app.AlertDialog.Builder(this).setTitle("Settings").setView(form).setPositiveButton("Done",null).show()
     }
     private fun beginVoice(purpose: String) { ui.screen="Assistant"; if(connecting && purpose.isNotBlank()) stopConversation(); voicePurpose=purpose; ui.render(); prepareAndConnect() }
@@ -98,7 +106,7 @@ class MainActivity : Activity() {
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),1); return }
         connecting=true; connect()
     }
-    override fun onRequestPermissionsResult(requestCode:Int, permissions:Array<out String>, grantResults:IntArray) { super.onRequestPermissionsResult(requestCode,permissions,grantResults); if(requestCode==1 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) prepareAndConnect() }
+    override fun onRequestPermissionsResult(requestCode:Int, permissions:Array<out String>, grantResults:IntArray) { super.onRequestPermissionsResult(requestCode,permissions,grantResults); if(requestCode==1 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) prepareAndConnect();if(requestCode==22&&::ui.isInitialized){ReminderEngine.rebuild(this);ui.render()} }
     override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("autoGreetingPending",autoGreetingPending); super.onSaveInstanceState(outState) }
     private fun stopConversation() { autoGreetingPending=false; ++connectionAttempt; connecting=false; if(::nativeVoice.isInitialized) nativeVoice.stop(); status.text="Conversation stopped" }
     override fun onStop() { if(::nativeVoice.isInitialized) stopConversation(); super.onStop() }

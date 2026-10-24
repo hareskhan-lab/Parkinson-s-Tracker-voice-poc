@@ -65,10 +65,10 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         (status.parent as? ViewGroup)?.removeView(status);status.setPadding(dp(24),0,dp(24),dp(10));root.addView(status)
         body=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(8),dp(24),dp(28))}
         root.addView(ScrollView(a).apply{isFillViewport=true;addView(body)},LinearLayout.LayoutParams(-1,0,1f))
-        when(screen){"Home"->home();"Medications"->medications();"History"->history();"Medication setup"->{ if(setupWizard==null)startSetup(false) else setupWizard!!.render(body) };else->voice()}
+        when(screen){"Home"->home();"Medications"->medications();"History"->history();"Daily log"->DailyUi(a,store,{render()}).render(body);"Medication setup"->{ if(setupWizard==null)startSetup(false) else setupWizard!!.render(body) };else->voice()}
         rule(root)
         val nav=LinearLayout(a).apply{setPadding(dp(12),dp(8),dp(12),dp(8))}
-        for((name,target)in listOf("Home" to "Home","Meds" to "Medications","History" to "History","Voice" to "Assistant")) nav.addView(Button(a).apply{
+        for((name,target)in listOf("Home" to "Home","Meds" to "Medications","Day" to "Daily log","History" to "History","Voice" to "Assistant")) nav.addView(Button(a).apply{
             text=name;isAllCaps=false;textSize=14f;setTextColor(if(screen==target)white else muted);background=shape(if(screen==target)panel else bg)
             setOnClickListener{screen=target;render()}
         },LinearLayout.LayoutParams(0,dp(56),1f).apply{marginEnd=dp(4)})
@@ -83,8 +83,10 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         body.addView(action(if(profiles.isEmpty())"Set up medication"else"Log a dose",true){if(profiles.isEmpty()){screen="Medications";render();catalog()}else chooseDose()})
         body.addView(action("Talk to assistant"){talk("")})
         body.addView(action("Log symptoms"){talk("log your symptoms")})
+        body.addView(action("Activity, sleep & meals"){screen="Daily log";render()})
+        body.addView(action("Reminders"){DailyUi(a,store,{render()}).reminders()})
         section("Today’s plan")
-        if(plans.isEmpty())body.addView(label("Add planned times to your medication setup to see them here. Notifications are not enabled.",15f,muted))
+        if(plans.isEmpty())body.addView(label("Add planned times to your medication setup to see them here. Enable optional alerts in Reminders.",15f,muted))
         val upcoming=plans.filter{it.getString("status")!="taken"}
         val completed=plans.filter{it.getString("status")=="taken"}
         if(plans.isNotEmpty() && upcoming.isEmpty())body.addView(label("All planned doses are logged for today.",15f,muted))
@@ -99,7 +101,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         }
         section("Your tracker")
         row("Medications","${profiles.size} saved · strength, amount and schedule"){screen="Medications";render()}
-        row("History","${entries.size} saved dose and symptom entries"){screen="History";render()}
+        row("History","${entries.size+store.dailyLogs().size} saved entries"){screen="History";render()}
         if(store.draft()!=null)row("Continue your draft","Your unfinished entry is kept"){screen="Assistant";render()}
     }
     private fun medications(){
@@ -129,14 +131,28 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     private fun chooseDose(){val p=store.medications();if(p.isEmpty()){screen="Medications";render();catalog()}else if(p.size==1)quickDose(p[0])else AlertDialog.Builder(a).setTitle("Which medication?").setItems(p.map{it.optString("medication_name")+" · "+it.optString("strength")}.toTypedArray()){_,i->quickDose(p[i])}.show()}
     private fun quickDose(p:JSONObject,scheduled:String=""){try{
         if(store.draft()?.optString("kind")=="medication"){screen="Assistant";render();error("Review and save your unfinished dose, or discard it before logging another dose.");return}
-        store.prepare(JSONObject().put("kind","medication").put("profile_id",p.getString("id")).apply{if(scheduled.isNotBlank())put("scheduled_for",scheduled)});screen="Assistant";render()
+        if(scheduled.isBlank()){
+            val plans=MedicationLogic.occurrences(listOf(p),store.entries(),LocalDate.now()).filter{it.getString("status")!="taken"}
+            if(plans.isNotEmpty()){
+                AlertDialog.Builder(a).setTitle("Which planned dose?").setItems((plans.map{it.getString("planned_time")}+"Unscheduled dose").toTypedArray()){_,i->quickDose(p,if(i<plans.size)plans[i].getString("scheduled_for")else"unscheduled")}.setNegativeButton("Cancel",null).show();return
+            }
+        }
+        store.prepare(JSONObject().put("kind","medication").put("profile_id",p.getString("id")).apply{if(scheduled.isNotBlank()&&scheduled!="unscheduled")put("scheduled_for",scheduled)});screen="Assistant";render()
     }catch(e:Exception){error(e.message)}}
+    fun openReminder(profile:String,scheduled:String,type:String){
+        if(type=="dose"){
+            val p=store.medications().find{it.optString("id")==profile}
+            val done=store.entries().any{it.optString("profile_id")==profile&&it.optString("scheduled_for")==scheduled}
+            if(p!=null&&!done)quickDose(p,scheduled)else{screen="History";render()}
+        }else{screen="Daily log";render()}
+    }
     private fun history(){body.addView(label("Your saved record",24f,bold=true));gap(8);body.addView(label("Planned and actual times stay separate. A dose stays unconfirmed until you save it.",16f,muted))
         if(store.entries().isEmpty()){gap(40);body.addView(label("No entries yet",25f,bold=true));body.addView(label("Your saved doses and symptoms will appear here.",16f,muted))}
+        for(e in store.dailyLogs())row(e.getString("label"),DailyLogic.summary(e)){DailyUi(a,store,{render()}).review(e)}
         for(e in store.entries())row(if(e.optString("kind")=="medication")e.optString("medication_name")else"Symptoms",EntryDraft.summary(e)+(if(e.optString("scheduled_for").isBlank())""else"\nPlanned: "+e.optString("scheduled_for"))){editHistory(e)}
     }
     private fun editHistory(e:JSONObject){val form=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(16))}
-        for(k in if(e.optString("kind")=="medication")listOf("medication_name","dose","time","notes")else listOf("symptoms","severity","time","notes")){form.addView(label(EntryStore.fields[k].orEmpty(),13f,muted));val f=input("",e.optString(k));f.addTextChangedListener(watch{e.put(k,f.text.toString())});form.addView(f)}
+        for(k in if(e.optString("kind")=="medication")listOf("medication_name","dose","time","notes")else listOf("symptoms","severity","time","notes")){form.addView(label(EntryStore.fields[k].orEmpty(),13f,muted));val f=input("",e.optString(k));f.addTextChangedListener(watch{e.put(k,f.text.toString());if(k=="time")e.remove("taken_at_ms")});form.addView(f)}
         val d=AlertDialog.Builder(a).setTitle("Review saved entry").setView(ScrollView(a).apply{addView(form)}).setPositiveButton("Save changes",null).setNegativeButton("Cancel",null).create()
         d.setOnShowListener{d.getButton(-1).setOnClickListener{try{store.save(e);d.dismiss();render()}catch(ex:Exception){error(ex.message)}}};d.show()
     }
@@ -162,10 +178,15 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         fun ready(){val m=missing(d);info.text=if(m.isEmpty())"Ready for your review"else"Still needed: "+m.joinToString(", "){fieldName(it)};saveButton.isEnabled=m.isEmpty();saveButton.alpha=if(saveButton.isEnabled)1f else .4f};ready()
         val linked=d.optString("profile_id").isNotBlank()
         if(!setup&&d.optString("kind")=="medication"&&linked){gap(14);body.addView(label(d.optString("medication_name"),24f,bold=true));body.addView(label(d.optString("strength"),16f,muted))}
-        if(!setup)body.addView(action("Use current time"){d.put("time",ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z")));store.updateDraft(d);render()})
+        if(!setup)body.addView(action("Use current time"){d.put("time",ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z"))).put("taken_at_ms",System.currentTimeMillis());store.updateDraft(d);render()})
+        if(d.optString("kind")=="medication")body.addView(action("Choose taken date and time"){
+            DailyUi(a,store,{render()}).pickTime(DailyLogic.actualTime(d)?:System.currentTimeMillis()){ms->
+                d.put("taken_at_ms",ms).put("time",java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z")));store.updateDraft(d);render()
+            }
+        })
         val keys=if(setup)MedicationLogic.profileFields.keys.toList()else if(d.optString("kind")=="symptom")listOf("symptoms","time","severity","notes")else if(linked)listOf("dose_amount","time","notes")else listOf("medication_name","dose","time","notes")
         for(k in keys){gap(12);body.addView(label(fieldName(k),13f,muted));val f=input(if(k=="schedule")"08:00, 14:00, 20:00 (optional)"else"Not provided",d.optString(k)).apply{contentDescription=fieldName(k)}
-            f.addTextChangedListener(watch{d.put(k,f.text.toString().take(2000));if(k=="dose_amount")d.put("dose",d.optString("dose_amount")+" • "+d.optString("strength"));try{store.updateDraft(d)}catch(_:Exception){status.text="Draft changes could not be kept"};ready()});body.addView(f)}
+            f.addTextChangedListener(watch{d.put(k,f.text.toString().take(2000));if(k=="time")d.remove("taken_at_ms");if(k=="dose_amount")d.put("dose",d.optString("dose_amount")+" • "+d.optString("strength"));try{store.updateDraft(d)}catch(_:Exception){status.text="Draft changes could not be kept"};ready()});body.addView(f)}
         if(setup){gap(12);body.addView(label("Strength is the amount in one capsule/tablet. Amount each time is how many you take. Planned times are optional; reminder notifications are not enabled.",13f,muted))}
         body.addView(saveButton);body.addView(action("Discard this draft"){AlertDialog.Builder(a).setTitle("Discard this draft?").setMessage("Saved history and other unfinished drafts will be kept.").setPositiveButton("Discard"){_,_->store.discardDraft();render()}.setNegativeButton("Keep",null).show()})
     }

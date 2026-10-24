@@ -16,7 +16,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Encrypted, atomic, device-local records. Missing files are new stores; corrupt files are errors. */
-class EntryStore(context: Context) {
+class EntryStore(private val context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "tracker-records.enc"))
     private val alias = "parkinson_tracker_records"
     private var data: JSONObject = read()
@@ -70,6 +70,7 @@ class EntryStore(context: Context) {
         .put("draft", draft() ?: JSONObject.NULL)
         .put("recent_saved_entries", JSONArray(entries().take(10)))
         .put("saved_medications", JSONArray(medications()))
+        .put("recent_daily_logs",JSONArray(dailyLogs().take(15)))
         .put("parked_draft_types", data.optJSONObject("parked_drafts") ?: JSONObject())
         .put("recent_conversation", JSONArray(conversation().takeLast(12)))
     @Synchronized fun setName(name: String) { write(copy().put("name", name.trim().take(80))) }
@@ -81,6 +82,24 @@ class EntryStore(context: Context) {
     @Synchronized fun medications(): List<JSONObject> {
         val rows = data.optJSONArray("medications") ?: JSONArray()
         return (0 until rows.length()).map { JSONObject(rows.getJSONObject(it).toString()) }
+    }
+    @Synchronized fun dailyLogs(): List<JSONObject> {
+        val rows=data.optJSONArray("life_logs") ?: JSONArray()
+        return (0 until rows.length()).map{JSONObject(rows.getJSONObject(it).toString())}.sortedByDescending{it.optLong("start_ms")}
+    }
+    @Synchronized fun saveDaily(entry:JSONObject) {
+        val checked=DailyLogic.validate(entry)
+        if(checked.optString("id").isBlank())checked.put("id",UUID.randomUUID().toString())
+        checked.put("updated_at",System.currentTimeMillis())
+        val rows=JSONArray(dailyLogs().filter{it.optString("id")!=checked.getString("id")}+checked)
+        write(copy().put("life_logs",rows))
+    }
+    @Synchronized fun reminderOptions(id:String,dose:Boolean,meal:String,before:Int=180,after:Int=60) {
+        require(meal in listOf("off","before","after","both"))
+        val rows=medications();val p=rows.find{it.getString("id")==id} ?: throw IllegalArgumentException("Medication not found.")
+        p.put("dose_reminders",dose).put("meal_reminders",meal).put("meal_before_minutes",before).put("meal_after_minutes",after)
+        write(copy().put("medications",JSONArray(rows)))
+        ReminderEngine.rebuild(context)
     }
     @Synchronized fun switchDraft(kind: String) { write(RecordLedger.switchDraft(data, kind)) }
     @Synchronized fun prepareMedication(args: JSONObject): JSONObject {
@@ -106,6 +125,7 @@ class EntryStore(context: Context) {
     @Synchronized fun save(entry: JSONObject) {
         val checked = if (entry.optString("kind") == "medication_setup") MedicationLogic.profile(entry, entry) else entry
         write(RecordLedger.save(data, checked))
+        ReminderEngine.rebuild(context)
     }
     @Synchronized fun saveByVoice(id: String, version: Long, confirmed: Boolean): JSONObject {
         val entry = RecordLedger.confirmedDraft(data, id, version, confirmed)

@@ -1,0 +1,90 @@
+package com.hareskhan.parkinsonvoicepoc
+
+import android.app.*
+import android.content.*
+import android.net.Uri
+import android.os.Build
+import android.media.AudioAttributes
+import android.media.RingtoneManager
+import java.time.ZonedDateTime
+
+object ReminderEngine {
+    const val CHANNEL="dose_alarms_v1"
+    private fun prefs(c:Context)=c.getSharedPreferences("reminder_delivery",Context.MODE_PRIVATE)
+    private fun manager(c:Context)=c.getSystemService(AlarmManager::class.java)
+    fun exact(c:Context)=Build.VERSION.SDK_INT<31 || manager(c).canScheduleExactAlarms()
+    fun allowed(c:Context):Boolean {val nm=c.getSystemService(NotificationManager::class.java);return nm.areNotificationsEnabled() && nm.getNotificationChannel(CHANNEL)?.importance!=NotificationManager.IMPORTANCE_NONE}
+    fun channel(c:Context){
+        val ch=NotificationChannel(CHANNEL,"Dose and meal alarms",NotificationManager.IMPORTANCE_HIGH).apply{
+            description="Medication and optional meal reminders";enableVibration(true);vibrationPattern=longArrayOf(0,700,300,700,300,1000)
+            setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+            lockscreenVisibility=Notification.VISIBILITY_PRIVATE
+        };c.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+    }
+    fun launch(c:Context,event:ReminderEvent?=null):Intent=Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        .putExtra("reminder_profile",event?.profileId).putExtra("reminder_scheduled",event?.scheduled).putExtra("reminder_type",event?.type)
+    private fun pi(c:Context,key:String,action:String="fire"):PendingIntent=PendingIntent.getBroadcast(c,0,
+        Intent(c,ReminderReceiver::class.java).setAction(action).setData(Uri.parse("tracker-reminder://event/"+Uri.encode(key))).putExtra("key",key),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    private fun schedule(c:Context,key:String,at:Long):Boolean {
+        val p=pi(c,key)
+        // A user-visible alarm-clock alarm wakes through idle; no silent inexact fallback for medication alerts.
+        return try{manager(c).setAlarmClock(AlarmManager.AlarmClockInfo(at,PendingIntent.getActivity(c,0,launch(c),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)),p);true}catch(_:SecurityException){false}
+    }
+    @Synchronized fun rebuild(c:Context){
+        channel(c);val pref=prefs(c);val old=pref.getStringSet("scheduled",emptySet())!!.toSet()
+        for(k in old)manager(c).cancel(pi(c,k))
+        val scheduled=mutableSetOf<String>()
+        if(exact(c)&&allowed(c)){
+            val store=try{EntryStore(c)}catch(_:Exception){return}
+            val now=ZonedDateTime.now();val ms=System.currentTimeMillis()
+            val events=ReminderPlan.events(store.medications(),store.entries(),now)
+            val valid=events.map{it.key}.toSet()
+            val edit=pref.edit()
+            for((k,_)in pref.all)if(k.startsWith("snooze:")&&k.removePrefix("snooze:") !in valid){edit.remove(k);c.getSystemService(NotificationManager::class.java).cancel(k.removePrefix("snooze:"),1)}
+            edit.apply()
+            // Cancel displayed alarms which no longer correspond to an unconfirmed event.
+            val nm=c.getSystemService(NotificationManager::class.java)
+            for(n in nm.activeNotifications)if(n.tag!=null && n.tag!="test" && n.tag !in valid)nm.cancel(n.tag,n.id)
+            val future=events.map{e->e to (pref.getLong("snooze:"+e.key,0).takeIf{it>ms}?:e.at)}.filter{it.second>ms}.sortedBy{it.second}.take(100)
+            for((e,at) in future)if(schedule(c,e.key,at))scheduled.add(e.key)
+            val refresh=now.toLocalDate().plusDays(1).atStartOfDay(now.zone).plusMinutes(1).toInstant().toEpochMilli()
+            if(schedule(c,"refresh",refresh))scheduled.add("refresh")
+        }else {val nm=c.getSystemService(NotificationManager::class.java);for(n in nm.activeNotifications)if(n.tag!=null)nm.cancel(n.tag,n.id)}
+        pref.edit().putStringSet("scheduled",scheduled).apply()
+    }
+    fun testLater(c:Context){check(exact(c)&&allowed(c)){"Allow notifications and Alarms & reminders first."};schedule(c,"test",System.currentTimeMillis()+60000)}
+    fun test(c:Context){channel(c);notify(c,ReminderEvent("test",System.currentTimeMillis(),"test","","","Test reminder","This is a test. No medication has been recorded. Alarm volume and phone notification settings control sound."))}
+    fun notify(c:Context,e:ReminderEvent){
+        if(!allowed(c))return
+        val content=PendingIntent.getActivity(c,e.key.hashCode(),launch(c,e),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b=Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(e.title).setContentText(e.text)
+            .setStyle(Notification.BigTextStyle().bigText(e.text)).setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setContentIntent(content).setAutoCancel(true).setTimeoutAfter(30*60000L)
+            .addAction(Notification.Action.Builder(null,if(e.type=="dose")"Log dose"else"Open tracker",content).build())
+            .addAction(Notification.Action.Builder(null,"Snooze 10 min",pi(c,e.key,"snooze")).build())
+            .addAction(Notification.Action.Builder(null,"Dismiss",pi(c,e.key,"dismiss")).build())
+        val n=b.build();n.flags=n.flags or Notification.FLAG_INSISTENT
+        // Insistent alarm sound stops when the notification is opened, dismissed or snoozed.
+        c.getSystemService(NotificationManager::class.java).notify(e.key,1,n)
+    }
+    fun receive(c:Context,i:Intent){
+        if(i.action in listOf(Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_TIME_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_MY_PACKAGE_REPLACED,AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)){rebuild(c);return}
+        val key=i.getStringExtra("key")?:return
+        val nm=c.getSystemService(NotificationManager::class.java)
+        if(i.action=="dismiss"){nm.cancel(key,1);return}
+        if(key=="refresh"){rebuild(c);return}
+        if(key=="test"){
+            if(i.action=="snooze"){nm.cancel(key,1);if(exact(c))schedule(c,key,System.currentTimeMillis()+600000)}else test(c)
+            return
+        }
+        val store=EntryStore(c);val e=ReminderPlan.events(store.medications(),store.entries(),ZonedDateTime.now()).find{it.key==key}
+        if(i.action=="snooze"){
+            nm.cancel(key,1)
+            if(e!=null&&exact(c)){val at=System.currentTimeMillis()+600000; prefs(c).edit().putLong("snooze:$key",at).apply();rebuild(c)}
+            return
+        }
+        if(e!=null && maxOf(e.at,prefs(c).getLong("snooze:$key",0))<=System.currentTimeMillis()+1000){prefs(c).edit().remove("snooze:$key").apply();notify(c,e)}
+        rebuild(c)
+    }
+}
+class ReminderReceiver:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){try{ReminderEngine.receive(c,i)}catch(_:Exception){android.util.Log.e("TrackerReminders","Could not rebuild reminders; open tracker to review permissions.")}}}

@@ -109,7 +109,7 @@ class MedicationSetupWizard(private val a: Activity, private val store: EntrySto
         return result
     }
     private fun times(){
-        title("Do you use fixed times?","Tap each time to choose it. Or continue with no fixed times. Planned times do not send reminder notifications yet.")
+        title("Do you use fixed times?","Tap each time to choose it. Or continue with no fixed times. Optional alerts can be enabled in Home → Reminders.")
         val selected=selectedTimes();val count=data.optInt("setup_daily_count",0).takeIf{it>0}?:data.optInt("setup_time_count",selected.size.coerceAtLeast(1))
         for(i in 0 until count)body.addView(choice("Dose ${i+1}: "+(selected[i]?.format(DateTimeFormatter.ofPattern("h:mm a"))?:"Choose time")){
             timePicker(selected[i]){t->selected[i]=t;val obj=JSONObject();for((index,value)in selected)obj.put(index.toString(),value.toString());data.put("setup_selected_times",obj);persist();repaint()}
