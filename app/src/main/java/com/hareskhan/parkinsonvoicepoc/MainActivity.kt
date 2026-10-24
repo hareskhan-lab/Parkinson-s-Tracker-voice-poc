@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         form.addView(field)
         form.addView(Button(this).apply { text="Save access token"; setOnClickListener { try { val value=field.text.toString().trim(); require(value.isNotBlank()); saveAccessToken(value); savedToken=value; field.text.clear(); Toast.makeText(this@MainActivity,"Access token saved",Toast.LENGTH_SHORT).show() } catch(_:Exception) { ui.error("Could not save the access token.") } } })
         form.addView(Button(this).apply { text="Remove saved token"; setOnClickListener { android.app.AlertDialog.Builder(this@MainActivity).setTitle("Remove voice token?").setPositiveButton("Remove") { _,_-> tokenFile.delete(); savedToken=null; stopConversation() }.setNegativeButton("Keep",null).show() } })
-        form.addView(TextView(this).apply { text="Version 0.14 · Android. Records remain encrypted on this phone. Voice uses the AI service. Planned times do not send reminder notifications yet." })
+        form.addView(TextView(this).apply { text="Version 0.17 · Android. Records remain encrypted on this phone. Voice uses the AI service. Planned times do not send reminder notifications yet." })
         android.app.AlertDialog.Builder(this).setTitle("Settings").setView(form).setPositiveButton("Done",null).show()
     }
     private fun beginVoice(purpose: String) { ui.screen="Assistant"; if(connecting && purpose.isNotBlank()) stopConversation(); voicePurpose=purpose; ui.render(); prepareAndConnect() }

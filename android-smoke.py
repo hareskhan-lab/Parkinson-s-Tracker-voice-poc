@@ -55,7 +55,11 @@ capture('phone-setup-strength','Which strength');tap_choice('70 / 280 mg')
 capture('phone-setup-amount','How many capsules');tap_choice('2 capsules',True)
 capture('phone-setup-frequency','How often');tap_choice('Once a day')
 capture('phone-setup-times','Do you use fixed times?');tap_choice('Dose 1: Choose time')
-capture('phone-time-picker','Choose planned time');tap_text('Use this time');tap_choice('Use these times',True)
+capture('phone-time-picker','Choose planned time')
+clock=ET.tostring(dump(),encoding='unicode')
+assert 'RadialTimePickerView' in clock or 'android:id/hours' in clock, 'Analog clock picker missing'
+assert 'NumberPicker' not in clock, 'Spinner picker still shown'
+tap_text('Use this time');tap_choice('Use these times',True)
 capture('phone-setup-review','Does this look right?')
 # Review remains editable by taps, and an unfinished setup survives a process restart.
 launch();tap_text('Meds');tap_text('Continue guided setup',True)

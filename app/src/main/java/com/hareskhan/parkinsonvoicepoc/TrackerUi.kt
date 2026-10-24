@@ -85,8 +85,17 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         body.addView(action("Log symptoms"){talk("log your symptoms")})
         section("Today’s plan")
         if(plans.isEmpty())body.addView(label("Add planned times to your medication setup to see them here. Notifications are not enabled.",15f,muted))
-        for(p in plans)row(p.getString("planned_time")+"   "+p.getString("medication_name"),if(p.getString("status")=="taken")"Taken · "+p.optString("actual_time")else"Unconfirmed · tap to log actual time"){
-            if(p.getString("status")=="taken"){screen="History";render()}else quickDose(profiles.first{it.getString("id")==p.getString("profile_id")},p.getString("scheduled_for"))
+        val upcoming=plans.filter{it.getString("status")!="taken"}
+        val completed=plans.filter{it.getString("status")=="taken"}
+        if(plans.isNotEmpty() && upcoming.isEmpty())body.addView(label("All planned doses are logged for today.",15f,muted))
+        for(p in upcoming)row(p.getString("planned_time")+"   "+p.getString("medication_name"),"Unconfirmed · tap to log actual time"){
+            quickDose(profiles.first{it.getString("id")==p.getString("profile_id")},p.getString("scheduled_for"))
+        }
+        if(completed.isNotEmpty()){
+            section("Completed today")
+            for(p in completed)row(p.getString("planned_time")+"   "+p.getString("medication_name"),"Taken · "+p.optString("actual_time")){
+                screen="History";render()
+            }
         }
         section("Your tracker")
         row("Medications","${profiles.size} saved · strength, amount and schedule"){screen="Medications";render()}
