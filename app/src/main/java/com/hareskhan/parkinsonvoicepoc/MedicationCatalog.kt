@@ -28,11 +28,11 @@ object MedicationCatalog {
         "Amantadine" to "amantadine", "Gocovri" to "amantadine extended-release capsules",
         "Nourianz" to "istradefylline tablets", "Artane" to "trihexyphenidyl tablets", "Cogentin" to "benztropine tablets"
     )
-    fun all(): List<JSONObject> = names.map { (name, generic) -> JSONObject()
+    fun all(): List<JSONObject> = names.map { (name, generic) -> MedicationStrengths.attach(JSONObject()
         .put("catalog_id", name.lowercase().replace(" ", "-"))
         .put("medication_name", name).put("generic_name", generic)
         .put("source_url", if (name == "Crexont") crexontSource else source)
-        .put("strength_options", if (name == "Crexont") JSONArray(listOf("35 / 140 mg", "52.5 / 210 mg", "70 / 280 mg", "87.5 / 350 mg")) else JSONArray()) }
+        .put("strength_options", if (name == "Crexont") JSONArray(listOf("35 / 140 mg", "52.5 / 210 mg", "70 / 280 mg", "87.5 / 350 mg")) else JSONArray())) }
     fun get(id: String) = all().find { it.optString("catalog_id") == id }
     fun search(query: String): List<JSONObject> {
         val q = query.trim().lowercase()

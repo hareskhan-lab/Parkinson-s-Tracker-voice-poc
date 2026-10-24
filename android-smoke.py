@@ -19,7 +19,17 @@ def tap(node):
 def tap_text(value,scroll=False):tap(find(value,scroll=scroll))
 def tap_choice(value,scroll=False):tap(find(value,'content-desc',scroll))
 def capture(name,expected):
- time.sleep(.4);tree=dump(name);assert any(expected in n.attrib.get('text','') for n in tree.iter()),(name,expected)
+ time.sleep(.4)
+ for attempt in range(10):
+  tree=dump(name)
+  # The emulator launcher can ANR during boot; never suppress an ANR from our app.
+  if any(n.attrib.get('text')=="Quickstep isn't responding" for n in tree.iter()):
+   close=next((n for n in tree.iter() if n.attrib.get('text','').casefold()=='close app'),None)
+   if close is not None:
+    tap(close);adb('shell','am','start','-n','com.hareskhan.parkinsonvoicepoc/.MainActivity');continue
+  if any(expected in n.attrib.get('text','') for n in tree.iter()):break
+  time.sleep(.5)
+ else:raise AssertionError((name,expected))
  keyboard_closed();(out/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
 def launch():
  adb('shell','am','force-stop','com.hareskhan.parkinsonvoicepoc');adb('shell','am','start','-n','com.hareskhan.parkinsonvoicepoc/.MainActivity');time.sleep(1)
@@ -27,12 +37,19 @@ adb('shell','wm','size','1080x2400');adb('shell','wm','density','420');launch()
 capture('phone-home-empty','Set up medication');tap_text('Meds');tap_text('Add medication')
 capture('phone-setup-medication','Which medication');tap_choice('A–F')
 tap_choice('Amantadine\namantadine',True)
-capture('phone-amantadine-strength','Strength on label')
-assert 'ingredients' not in ET.tostring(dump(),encoding='unicode').lower()
-tap_choice('Strength on label: Choose');tap_text('100')
-capture('phone-amantadine-selected','Selected: 100 mg')
+capture('phone-amantadine-strength','100 mg · capsule')
+tree=ET.tostring(dump(),encoding='unicode').lower()
+assert 'ingredients' not in tree and 'label value' not in tree and 'units:' not in tree
+assert '1000 mg' not in tree and '0.125 mg' not in tree
+tap_choice('100 mg · capsule');capture('phone-amantadine-capsules','How many capsules')
+tap_choice('2 capsules',True);tap_choice('Back',True);tap_choice('Back',True)
+tap_choice('50 mg / 5 mL · liquid');capture('phone-amantadine-liquid','Unit: mL')
+# Switching from capsules to liquid must clear the old amount.
+assert '2 capsules' not in ET.tostring(dump(),encoding='unicode')
 launch();tap_text('Meds');tap_text('Continue guided setup',True)
-capture('phone-amantadine-restored','Selected: 100 mg');tap_choice('Back');tap_choice('A–F')
+capture('phone-amantadine-restored','Unit: mL');tap_choice('Back',True)
+tap_choice('100 mg · tablet');capture('phone-amantadine-tablets','How many tablets')
+tap_choice('Back',True);tap_choice('Back',True);tap_choice('A–F')
 tap_choice('Crexont\ncarbidopa / levodopa extended-release capsules',True)
 capture('phone-setup-strength','Which strength');tap_choice('70 / 280 mg')
 capture('phone-setup-amount','How many capsules');tap_choice('2 capsules',True)

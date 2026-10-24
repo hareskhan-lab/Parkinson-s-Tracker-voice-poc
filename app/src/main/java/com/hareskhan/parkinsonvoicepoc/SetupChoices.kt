@@ -10,11 +10,22 @@ object SetupChoices {
         val next = JSONObject(previous.toString())
         if (previous.optString("catalog_id") != item.getString("catalog_id")) {
             for (key in listOf("strength", "strength_components", "dose_amount", "dose", "frequency", "schedule",
-                "setup_daily_count", "setup_amount_unit", "setup_time_count", "setup_selected_times", "setup_strength_values", "setup_strength_unit", "setup_custom_strength")) next.remove(key)
+                "dosage_form", "strength_source_url", "setup_daily_count", "setup_amount_unit", "setup_time_count", "setup_selected_times", "setup_strength_values", "setup_strength_unit", "setup_custom_strength")) next.remove(key)
         }
         return next.put("catalog_id", item.getString("catalog_id"))
             .put("medication_name", item.getString("medication_name"))
             .put("generic_name", item.getString("generic_name"))
+    }
+    fun strength(previous: JSONObject, option: JSONObject): JSONObject {
+        val allowed=MedicationStrengths.choices(previous.optString("catalog_id")).any {
+            it.getString("strength")==option.optString("strength") && it.getString("dosage_form")==option.optString("dosage_form")
+        }
+        require(allowed) { "Choose the strength listed for this medication and form." }
+        val next=JSONObject(previous.toString())
+        if(next.optString("dosage_form")!=option.getString("dosage_form"))next.remove("dose_amount")
+        for(key in listOf("setup_strength_values","setup_strength_unit","setup_custom_strength","strength_components"))next.remove(key)
+        return next.put("strength",option.getString("strength")).put("dosage_form",option.getString("dosage_form"))
+            .put("setup_amount_unit",option.getString("amount_unit")).put("strength_source_url",option.getString("source_url"))
     }
     fun amount(value: String, unit: String): String {
         val number = try { BigDecimal(value) } catch (_: Exception) { throw IllegalArgumentException("Choose an amount greater than zero.") }
