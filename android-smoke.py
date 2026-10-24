@@ -8,15 +8,23 @@ def keyboard_closed():
  info=adb('shell','dumpsys','input_method').decode()
  assert not re.search(r'(?:mInputShown|isInputViewShown|mIsInputViewShown)\s*=\s*true',info),'Keyboard unexpectedly shown'
 def find(value,attr='text',scroll=False):
- for i in range(10 if scroll else 1):
+ for i in range(10 if scroll else 3):
   tree=dump();nodes=[n for n in tree.iter() if n.attrib.get(attr,'').casefold()==value.casefold()]
   if nodes:return nodes[0]
-  adb('shell','input','swipe','540','1800','540','650','450');time.sleep(.3)
+  if scroll:adb('shell','input','swipe','540','1800','540','650','450');time.sleep(.3)
+  else:time.sleep(.5)
  raise AssertionError('Missing '+value)
 def tap(node):
  x1,y1,x2,y2=map(int,re.findall(r'\d+',node.attrib['bounds']))
  adb('shell','input','tap',str((x1+x2)//2),str((y1+y2)//2));time.sleep(.4);keyboard_closed()
-def tap_text(value,scroll=False):tap(find(value,scroll=scroll))
+def tap_text(value,scroll=False):
+ targets={'Home':'Parkinson’s','Meds':'Medications','Day':'Daily log','History':'History','Voice':'Assistant'}
+ if value not in targets:tap(find(value,scroll=scroll));return
+ for attempt in range(3):
+  tap(find(value,scroll=scroll))
+  if any(n.attrib.get('text')==targets[value] for n in dump().iter()):return
+  time.sleep(.7)
+ raise AssertionError('Navigation did not open '+targets[value])
 def tap_choice(value,scroll=False):tap(find(value,'content-desc',scroll))
 def capture(name,expected):
  time.sleep(.4)
@@ -32,7 +40,6 @@ def capture(name,expected):
  else:raise AssertionError((name,expected))
  keyboard_closed();(out/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
 def launch():
- adb('shell','cmd','statusbar','collapse')
  adb('shell','am','force-stop','com.hareskhan.parkinsonvoicepoc');adb('shell','am','start','-n','com.hareskhan.parkinsonvoicepoc/.MainActivity');time.sleep(1)
 adb('shell','wm','size','1080x2400');adb('shell','wm','density','420');launch()
 capture('phone-home-empty','Set up medication');tap_text('Meds');tap_text('Add medication')
@@ -110,6 +117,7 @@ alarms=adb('shell','dumpsys','alarm').decode();(out/'alarm-evidence.txt').write_
 blocks=re.findall(r'(?ms)^    RTC_WAKEUP #\d+: Alarm\{[^\n]*com\.hareskhan\.parkinsonvoicepoc[^\n]*\n.*?(?=^    [A-Z_]+ #|\Z)',alarms)
 now_ms=int(adb('shell','date','+%s').strip())*1000
 assert any(540000 <= int(re.search(r'origWhen[ =]+(\d{10,})',b).group(1))-now_ms <= 605000 for b in blocks), 'No 10-minute snoozed alarm pending'
+adb('shell','cmd','statusbar','collapse');time.sleep(1)
 launch()
 adb('shell','wm','size','1800x2200');adb('shell','wm','density','320');launch()
 capture('unfolded-home','Log a dose');tap_text('Meds');capture('unfolded-medications','2 capsules')
