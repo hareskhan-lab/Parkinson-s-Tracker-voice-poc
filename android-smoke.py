@@ -9,7 +9,7 @@ def keyboard_closed():
  assert not re.search(r'(?:mInputShown|isInputViewShown|mIsInputViewShown)\s*=\s*true',info),'Keyboard unexpectedly shown'
 def find(value,attr='text',scroll=False):
  for i in range(10 if scroll else 1):
-  tree=dump();nodes=[n for n in tree.iter() if n.attrib.get(attr)==value]
+  tree=dump();nodes=[n for n in tree.iter() if n.attrib.get(attr,'').casefold()==value.casefold()]
   if nodes:return nodes[0]
   adb('shell','input','swipe','540','1800','540','650','450');time.sleep(.3)
  raise AssertionError('Missing '+value)
