@@ -27,7 +27,7 @@ def capture(name,expected):
    close=next((n for n in tree.iter() if n.attrib.get('text','').casefold()=='close app'),None)
    if close is not None:
     tap(close);adb('shell','am','start','-n','com.hareskhan.parkinsonvoicepoc/.MainActivity');continue
-  if any(expected in n.attrib.get('text','') for n in tree.iter()):break
+  if any(expected.casefold() in n.attrib.get('text','').casefold() for n in tree.iter()):break
   time.sleep(.5)
  else:raise AssertionError((name,expected))
  keyboard_closed();(out/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
@@ -67,7 +67,7 @@ capture('phone-restored-review','Does this look right?');tap_choice('Each dose\n
 tap_choice('2 capsules',True);capture('phone-review-after-edit','Does this look right?');tap_choice('Save medication',True)
 capture('phone-medication-saved','2 capsules');tap_text('Home');capture('phone-home-plan','12:00')
 tap_text('Log a dose');tap_text('12:00');tap_text('Use current time',True);tap_text('Save entry',True);tap_text('History');capture('phone-history-dose','2 capsules')
-tap_text('Home');capture('phone-completed-plan','Completed today')
+tap_text('Home');find('Completed today',scroll=True);capture('phone-completed-plan','Completed today')
 launch();tap_text('Meds');capture('phone-profile-after-restart','70 / 280 mg')
 # Local activity, sleep and meal logs are tap-only and survive restart.
 tap_text('Day');tap_text('Record earlier activity or sleep',True);tap_text('Sleep / nap')
