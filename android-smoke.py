@@ -32,6 +32,7 @@ def capture(name,expected):
  else:raise AssertionError((name,expected))
  keyboard_closed();(out/(name+'.png')).write_bytes(adb('exec-out','screencap','-p'))
 def launch():
+ adb('shell','cmd','statusbar','collapse')
  adb('shell','am','force-stop','com.hareskhan.parkinsonvoicepoc');adb('shell','am','start','-n','com.hareskhan.parkinsonvoicepoc/.MainActivity');time.sleep(1)
 adb('shell','wm','size','1080x2400');adb('shell','wm','density','420');launch()
 capture('phone-home-empty','Set up medication');tap_text('Meds');tap_text('Add medication')
