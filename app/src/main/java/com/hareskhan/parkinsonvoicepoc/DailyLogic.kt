@@ -40,7 +40,7 @@ object ReminderPlan {
             for(day in -1L..2L)for(time in if(daily(p))MedicationLogic.plannedTimes(p.optString("schedule"))else emptyList()){
                 val local=now.toLocalDate().plusDays(day).atTime(time);val scheduled=local.toString();val at=local.atZone(zone).toInstant().toEpochMilli()
                 val taken=entries.any{it.optString("kind")=="medication"&&it.optString("profile_id")==id&&it.optString("scheduled_for")==scheduled}
-                if(!taken && p.optBoolean("dose_reminders"))result.add(ReminderEvent("dose:$id:$scheduled",at,"dose",id,scheduled,"Dose reminder",name+" · "+p.optString("dose_amount")+" · "+p.optString("strength")))
+                if(!taken && p.optBoolean("dose_reminders"))result.add(ReminderEvent("dose:$id:$scheduled",at,"dose",id,scheduled,"Dose reminder",name+" · Scheduled for "+time.format(DateTimeFormatter.ofPattern("h:mm a"))+". Open Log dose to review your medication setup."))
                 if(!taken && mode in listOf("before","both"))result.add(ReminderEvent("before:$id:$scheduled",at-before*60000L,"meal",id,scheduled,"Meal reminder","Your meal reminder for $name, $before minutes before the planned dose."))
             }
             if(mode in listOf("after","both"))for(e in entries.filter{it.optString("kind")=="medication"&&it.optString("profile_id")==id}){
