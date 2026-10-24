@@ -108,7 +108,7 @@ tap_text('Snooze 10 min',True)
 alarms=adb('shell','dumpsys','alarm').decode();(out/'alarm-evidence.txt').write_text(alarms)
 blocks=re.findall(r'(?ms)^    RTC_WAKEUP #\d+: Alarm\{[^\n]*com\.hareskhan\.parkinsonvoicepoc[^\n]*\n.*?(?=^    [A-Z_]+ #|\Z)',alarms)
 now_ms=int(adb('shell','date','+%s').strip())*1000
-assert any(540000 <= int(re.search(r'origWhen=(\d+)',b).group(1))-now_ms <= 605000 for b in blocks), 'No 10-minute snoozed alarm pending'
+assert any(540000 <= int(re.search(r'origWhen[ =]+(\d{10,})',b).group(1))-now_ms <= 605000 for b in blocks), 'No 10-minute snoozed alarm pending'
 launch()
 adb('shell','wm','size','1800x2200');adb('shell','wm','density','320');launch()
 capture('unfolded-home','Log a dose');tap_text('Meds');capture('unfolded-medications','2 capsules')
