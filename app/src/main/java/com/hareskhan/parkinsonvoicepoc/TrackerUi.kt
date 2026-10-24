@@ -70,6 +70,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         val nav=LinearLayout(a).apply{setPadding(dp(12),dp(8),dp(12),dp(8))}
         for((name,target)in listOf("Home" to "Home","Meds" to "Medications","Day" to "Daily log","History" to "History","Voice" to "Assistant")) nav.addView(Button(a).apply{
             text=name;isAllCaps=false;textSize=14f;setTextColor(if(screen==target)white else muted);background=shape(if(screen==target)panel else bg)
+            setPadding(0,0,0,0);minWidth=0;minimumWidth=0;maxLines=1;gravity=Gravity.CENTER;letterSpacing=0f
             setOnClickListener{screen=target;render()}
         },LinearLayout.LayoutParams(0,dp(56),1f).apply{marginEnd=dp(4)})
         root.addView(nav);a.setContentView(root)
