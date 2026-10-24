@@ -70,22 +70,24 @@ class MedicationSetupWizard(private val a: Activity, private val store: EntrySto
     }
     private fun strength(){
         val name=data.optString("medication_name")
-        title("Which strength is on your label?","$name · strength is what is in one capsule, tablet or other unit. Select your label’s strength, not the number you take.")
+        title("Which strength is on your label?","$name · match the strength printed on your bottle or package. We will ask how many you take next.")
         val options=MedicationCatalog.get(data.optString("catalog_id"))?.optJSONArray("strength_options")
         if(options!=null && options.length()>0 && !customStrength){
             for(i in 0 until options.length()) {val option=options.getString(i);body.addView(choice(option,data.optString("strength")==option){data.put("strength",option).put("setup_custom_strength",false);persist();next()})}
             body.addView(choice("Different strength on my label"){customStrength=true;data.put("setup_custom_strength",true);strengthValues.clear();data.remove("strength");persist();repaint()})
         } else {
-            body.addView(label("Match the numbers printed on your label. These selectors are not a list of recommended or marketed doses.",14f,muted))
-            if(strengthValues.isEmpty()){
-                val count=(data.optString("generic_name").count{it=='/'}+1).coerceIn(1,3)
-                repeat(count){strengthValues.add("")}
+            val catalog=MedicationCatalog.get(data.optString("catalog_id"))
+            val count=((catalog?.optString("generic_name") ?: data.optString("generic_name")).count{it=='/'}+1).coerceIn(1,3)
+            if(strengthValues.size!=count){
+                strengthValues=MutableList(count){i->strengthValues.getOrNull(i).orEmpty()}
+                updateStrength()
             }
-            for(i in strengthValues.indices){body.addView(choice("${if(strengthValues.size==1)"Label value"else"Ingredient ${i+1} value"}: ${strengthValues[i].ifBlank{"Choose"}}"){
-                numberPicker("Choose label value"){value->strengthValues[i]=value;updateStrength();repaint()}
+            body.addView(label(if(count==1)"Tap the number and unit to match your label." else "Your label shows $count numbers. Match them in the same order, from left to right.",16f,muted))
+            body.addView(label("The number choices let you copy your label; they are not dose recommendations.",14f,muted))
+            for(i in strengthValues.indices){body.addView(choice("${if(strengthValues.size==1)"Strength on label"else listOf("First number", "Second number", "Third number")[i]}: ${strengthValues[i].ifBlank{"Choose"}}"){
+                numberPicker(if(count==1)"Choose strength on label"else"Choose ${listOf("first","second","third")[i]} number"){value->strengthValues[i]=value;updateStrength();repaint()}
             })}
             body.addView(choice("Units: $strengthUnit"){select("Choose label units",listOf("mg","mcg","mg/mL","mg/24h","%")){strengthUnit=it;updateStrength();repaint()}})
-            body.addView(choice("Number of ingredients: ${strengthValues.size}"){select("How many ingredient strengths are printed?",listOf("1","2","3")){n->strengthValues=MutableList(n.toInt()){ "" };updateStrength();repaint()}})
         }
         if(data.optString("strength").isNotBlank()){gap(12);body.addView(label("Selected: "+data.getString("strength"),18f,bold=true))}
         continueButton(data.optString("strength").isNotBlank())
