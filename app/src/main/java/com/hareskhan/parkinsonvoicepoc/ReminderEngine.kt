@@ -50,8 +50,10 @@ object ReminderEngine {
             }
             val future=events.map{e->e to (pref.getLong("snooze:"+e.key,0).takeIf{it>ms}?:e.at)}.filter{it.second>ms}.sortedBy{it.second}.take(100)
             for((e,at) in future)if(schedule(c,e.key,at))scheduled.add(e.key)
-            val refresh=now.toLocalDate().plusDays(1).atStartOfDay(now.zone).plusMinutes(1).toInstant().toEpochMilli()
-            if(schedule(c,"refresh",refresh))scheduled.add("refresh")
+            if(events.any{it.type=="dose"||it.key.startsWith("before:")}){
+                val refresh=now.toLocalDate().plusDays(1).atStartOfDay(now.zone).plusMinutes(1).toInstant().toEpochMilli()
+                if(schedule(c,"refresh",refresh))scheduled.add("refresh")
+            }
         }else {val nm=c.getSystemService(NotificationManager::class.java);for(n in nm.activeNotifications)if(n.tag!=null)nm.cancel(n.tag,n.id)}
         pref.edit().putStringSet("scheduled",scheduled).apply()
     }

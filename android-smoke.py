@@ -85,7 +85,10 @@ tap_text('Home');tap_text('Reminders',True);capture('phone-reminder-permissions'
 tap_text('Done')
 adb('shell','pm','grant','com.hareskhan.parkinsonvoicepoc','android.permission.POST_NOTIFICATIONS')
 adb('shell','appops','set','com.hareskhan.parkinsonvoicepoc','SCHEDULE_EXACT_ALARM','allow')
-launch();tap_text('Home');tap_text('Reminders',True)
+launch()
+disabled_alarms=adb('shell','dumpsys','alarm').decode()
+assert not re.search(r'RTC_WAKEUP #\d+: Alarm\{[^\n]*com\.hareskhan\.parkinsonvoicepoc',disabled_alarms), 'Opted-out profiles scheduled an alarm'
+tap_text('Home');tap_text('Reminders',True)
 # Choose the saved medicine's reminder controls without depending on its random ID.
 tap_text('Crexont\nDose alerts: off · Meals: off',True);tap_text('Dose alerts: OFF');tap_text('Meal reminders: After recorded taken dose',True);tap_text('Save')
 tap_text('Reminders',True);find('Crexont\nDose alerts: on · Meals: after',scroll=True);capture('phone-reminders-enabled','Dose alerts: on')
