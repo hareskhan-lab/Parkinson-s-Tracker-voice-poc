@@ -8,9 +8,9 @@ import java.time.LocalTime
 class SetupChoicesTest {
     @Test fun changingMedicationClearsOldStrengthAmountAndSchedule() {
         val old=MedicationLogic.profile(JSONObject().put("catalog_id","crexont").put("strength","70 / 280 mg")
-            .put("dose_amount","2 capsules").put("frequency","3 times a day").put("schedule","08:00, 14:00, 20:00"))
+            .put("dose_amount","2 capsules").put("frequency","3 times a day").put("schedule","08:00, 14:00, 20:00")).put("dose_reminders",true).put("meal_reminders","both")
         val next=SetupChoices.medication(old,MedicationCatalog.get("sinemet")!!)
-        for(key in listOf("strength","dose_amount","frequency","schedule","strength_components")) assertFalse(next.has(key))
+        for(key in listOf("strength","dose_amount","frequency","schedule","strength_components","dose_reminders","meal_reminders")) assertFalse(next.has(key))
         assertEquals("Sinemet",next.getString("medication_name"))
         assertEquals("70 / 280 mg",old.getString("strength"))
     }

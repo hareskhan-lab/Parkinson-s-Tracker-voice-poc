@@ -10,7 +10,7 @@ object SetupChoices {
         val next = JSONObject(previous.toString())
         if (previous.optString("catalog_id") != item.getString("catalog_id")) {
             for (key in listOf("strength", "strength_components", "dose_amount", "dose", "frequency", "schedule",
-                "dosage_form", "strength_source_url", "setup_daily_count", "setup_amount_unit", "setup_time_count", "setup_selected_times", "setup_strength_values", "setup_strength_unit", "setup_custom_strength")) next.remove(key)
+                "dose_reminders", "meal_reminders", "meal_before_minutes", "meal_after_minutes", "dosage_form", "strength_source_url", "setup_daily_count", "setup_amount_unit", "setup_time_count", "setup_selected_times", "setup_strength_values", "setup_strength_unit", "setup_custom_strength")) next.remove(key)
         }
         return next.put("catalog_id", item.getString("catalog_id"))
             .put("medication_name", item.getString("medication_name"))

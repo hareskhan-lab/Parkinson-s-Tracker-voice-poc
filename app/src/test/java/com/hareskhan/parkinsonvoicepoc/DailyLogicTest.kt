@@ -48,6 +48,12 @@ class DailyLogicTest {
         assertFalse(changed.has("taken_at_ms"));assertEquals(null,DailyLogic.actualTime(changed))
         assertEquals(123456L,EntryDraft.merge(JSONObject().put("notes","felt fine"),old).getLong("taken_at_ms"))
     }
+    @Test fun switchingMedicineByVoiceRequiresFreshReminderOptIn(){
+        val old=MedicationLogic.profile(JSONObject().put("catalog_id","crexont")).put("dose_reminders",true).put("meal_reminders","both")
+        val changed=MedicationLogic.profile(JSONObject().put("catalog_id","amantadine"),old)
+        assertFalse(changed.optBoolean("dose_reminders"));assertEquals("off",changed.optString("meal_reminders","off"))
+        assertTrue(old.getBoolean("dose_reminders"))
+    }
     @Test fun proteinUnknownIsDistinctFromZeroAndFutureMealIsRejected(){
         val e=JSONObject().put("kind","meal").put("label","Lunch").put("start_ms",1000)
         assertFalse(DailyLogic.validate(e,2000).has("protein_g"))

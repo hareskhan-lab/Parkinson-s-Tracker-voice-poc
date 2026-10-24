@@ -12,6 +12,9 @@ object MedicationLogic {
     fun profile(args: JSONObject, previous: JSONObject? = null): JSONObject {
         val next = previous?.let { JSONObject(it.toString()) } ?: JSONObject().put("id", UUID.randomUUID().toString())
             .put("kind", "medication_setup").put("created_at", System.currentTimeMillis())
+        val identityChanged=previous!=null && ((args.optString("catalog_id").isNotBlank() && args.optString("catalog_id")!=previous.optString("catalog_id")) ||
+            (args.has("medication_name") && !args.optString("medication_name").equals(previous.optString("medication_name"),true)))
+        if(identityChanged)for(key in listOf("dose_reminders","meal_reminders","meal_before_minutes","meal_after_minutes"))next.remove(key)
         val catalogId = args.optString("catalog_id")
         if (catalogId.isNotBlank()) {
             val item = MedicationCatalog.get(catalogId) ?: throw IllegalArgumentException("Choose a medication from the catalog or use a custom name.")
