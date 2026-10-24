@@ -70,7 +70,10 @@ tap_text('Log a dose');tap_text('12:00');tap_text('Use current time',True);tap_t
 tap_text('Home');capture('phone-completed-plan','Completed today')
 launch();tap_text('Meds');capture('phone-profile-after-restart','70 / 280 mg')
 # Local activity, sleep and meal logs are tap-only and survive restart.
-tap_text('Day');tap_text('Start activity');tap_text('Walking')
+tap_text('Day');tap_text('Record earlier activity or sleep',True);tap_text('Sleep / nap')
+startnode=next(n for n in dump().iter() if n.attrib.get('text','').startswith('Start: '))
+tap(startnode);tap_text('OK');capture('phone-earlier-sleep-clock','Choose time');tap_text('Use time');tap_text('Save')
+tap_text('Start activity');tap_text('Walking')
 capture('phone-activity-running','In progress');launch();tap_text('Day')
 tap_text('Finish Walking',True);capture('phone-activity-finished','min')
 tap_text('Going to sleep');tap_text('Nap');capture('phone-nap-running','In progress')

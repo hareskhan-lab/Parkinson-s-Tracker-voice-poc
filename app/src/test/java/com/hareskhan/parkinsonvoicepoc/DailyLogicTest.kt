@@ -42,6 +42,12 @@ class DailyLogicTest {
     @Test fun weeklyAndAsNeededProfilesNeverBecomeDailyAlarms(){
         for(f in listOf("Once a week","As needed","Every 4 hours"))assertTrue(ReminderPlan.events(listOf(p().put("frequency",f).put("dose_reminders",true)),emptyList(),now).isEmpty())
     }
+    @Test fun correctingATimeByVoiceClearsStaleExactTimestamp(){
+        val old=JSONObject().put("kind","medication").put("time","2026-10-24 09:00 CDT").put("taken_at_ms",123456L)
+        val changed=EntryDraft.merge(JSONObject().put("time","10:00 this morning"),old)
+        assertFalse(changed.has("taken_at_ms"));assertEquals(null,DailyLogic.actualTime(changed))
+        assertEquals(123456L,EntryDraft.merge(JSONObject().put("notes","felt fine"),old).getLong("taken_at_ms"))
+    }
     @Test fun proteinUnknownIsDistinctFromZeroAndFutureMealIsRejected(){
         val e=JSONObject().put("kind","meal").put("label","Lunch").put("start_ms",1000)
         assertFalse(DailyLogic.validate(e,2000).has("protein_g"))

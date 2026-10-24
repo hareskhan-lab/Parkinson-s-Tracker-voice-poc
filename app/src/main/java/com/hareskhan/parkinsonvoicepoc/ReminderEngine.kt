@@ -44,7 +44,10 @@ object ReminderEngine {
             edit.apply()
             // Cancel displayed alarms which no longer correspond to an unconfirmed event.
             val nm=c.getSystemService(NotificationManager::class.java)
-            for(n in nm.activeNotifications)if(n.tag!=null && n.tag!="test" && n.tag !in valid)nm.cancel(n.tag,n.id)
+            for(n in nm.activeNotifications)if(n.tag!=null && n.tag!="test"){
+                val event=events.find{it.key==n.tag}
+                if(event==null || event.at!=n.notification.`when`)nm.cancel(n.tag,n.id)
+            }
             val future=events.map{e->e to (pref.getLong("snooze:"+e.key,0).takeIf{it>ms}?:e.at)}.filter{it.second>ms}.sortedBy{it.second}.take(100)
             for((e,at) in future)if(schedule(c,e.key,at))scheduled.add(e.key)
             val refresh=now.toLocalDate().plusDays(1).atStartOfDay(now.zone).plusMinutes(1).toInstant().toEpochMilli()
@@ -52,14 +55,14 @@ object ReminderEngine {
         }else {val nm=c.getSystemService(NotificationManager::class.java);for(n in nm.activeNotifications)if(n.tag!=null)nm.cancel(n.tag,n.id)}
         pref.edit().putStringSet("scheduled",scheduled).apply()
     }
-    fun testLater(c:Context){check(exact(c)&&allowed(c)){"Allow notifications and Alarms & reminders first."};schedule(c,"test",System.currentTimeMillis()+60000)}
+    fun testLater(c:Context){check(exact(c)&&allowed(c)){"Allow notifications and Alarms & reminders first."};check(schedule(c,"test",System.currentTimeMillis()+60000)){"Alarm permission changed. Open Reminders to review access."}}
     fun test(c:Context){channel(c);notify(c,ReminderEvent("test",System.currentTimeMillis(),"test","","","Test reminder","This is a test. No medication has been recorded. Alarm volume and phone notification settings control sound."))}
     fun notify(c:Context,e:ReminderEvent){
         if(!allowed(c))return
-        val content=PendingIntent.getActivity(c,e.key.hashCode(),launch(c,e),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val content=PendingIntent.getActivity(c,e.key.hashCode(),launch(c,e).setData(Uri.parse("tracker-reminder://open/"+Uri.encode(e.key))),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val b=Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(e.title).setContentText(e.text)
             .setStyle(Notification.BigTextStyle().bigText(e.text)).setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setContentIntent(content).setAutoCancel(true).setTimeoutAfter(30*60000L)
+            .setWhen(e.at).setContentIntent(content).setAutoCancel(true).setTimeoutAfter(30*60000L)
             .addAction(Notification.Action.Builder(null,if(e.type=="dose")"Log dose"else"Open tracker",content).build())
             .addAction(Notification.Action.Builder(null,"Snooze 10 min",pi(c,e.key,"snooze")).build())
             .addAction(Notification.Action.Builder(null,"Dismiss",pi(c,e.key,"dismiss")).build())

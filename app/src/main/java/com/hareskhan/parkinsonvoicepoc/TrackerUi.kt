@@ -113,7 +113,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         body.addView(action("Add medication",true){catalog()});body.addView(action("Set up by voice"){talk("set up a medication profile once, including strength, amount taken and frequency")})
         if(store.draft()?.optString("kind")=="medication_setup")draft()
         section("Medication reference")
-        body.addView(label("US brand and generic reference names from APDA. Crexont strength options from DailyMed. Reviewed October 23, 2026. Custom entry is always available.",13f,muted))
+        body.addView(label("US reference names from APDA; product label strengths from FDA / DailyMed. Reviewed October 23, 2026. Assisted entry is available for other labels.",13f,muted))
     }
     private fun input(hint:String,value:String)=EditText(a).apply{textSize=19f;setTextColor(white);setHintTextColor(muted);setText(value);this.hint=hint;minHeight=dp(56);setPadding(dp(4),dp(10),dp(4),dp(12));backgroundTintList=ColorStateList.valueOf(muted)}
     private fun watch(fn:()->Unit)=object:TextWatcher{override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){};override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){};override fun afterTextChanged(s:Editable?){fn()}}
@@ -147,7 +147,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         }else{screen="Daily log";render()}
     }
     private fun history(){body.addView(label("Your saved record",24f,bold=true));gap(8);body.addView(label("Planned and actual times stay separate. A dose stays unconfirmed until you save it.",16f,muted))
-        if(store.entries().isEmpty()){gap(40);body.addView(label("No entries yet",25f,bold=true));body.addView(label("Your saved doses and symptoms will appear here.",16f,muted))}
+        if(store.entries().isEmpty()&&store.dailyLogs().isEmpty()){gap(40);body.addView(label("No entries yet",25f,bold=true));body.addView(label("Your saved doses, symptoms and daily logs will appear here.",16f,muted))}
         for(e in store.dailyLogs())row(e.getString("label"),DailyLogic.summary(e)){DailyUi(a,store,{render()}).review(e)}
         for(e in store.entries())row(if(e.optString("kind")=="medication")e.optString("medication_name")else"Symptoms",EntryDraft.summary(e)+(if(e.optString("scheduled_for").isBlank())""else"\nPlanned: "+e.optString("scheduled_for"))){editHistory(e)}
     }

@@ -74,6 +74,7 @@ class DailyUi(private val a:Activity,private val store:EntryStore,private val re
             if(Build.VERSION.SDK_INT>=33&&a.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED)a.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),22)
             else a.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,a.packageName));d.dismiss()
         })
+        body.addView(button("Open notification settings"){a.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,a.packageName));d.dismiss()})
         body.addView(button("Allow Alarms & reminders"){
             if(Build.VERSION.SDK_INT>=31)a.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+a.packageName)))
             d.dismiss()

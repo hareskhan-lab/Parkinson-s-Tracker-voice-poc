@@ -28,6 +28,7 @@ object EntryDraft {
             if (!args.has(field) || args.isNull(field)) continue
             val value = args.get(field)
             require(value is String) { "Invalid $field: send text, not ${value.javaClass.simpleName}." }
+            if(field=="time" && value.trim()!=next.optString("time"))next.remove("taken_at_ms")
             next.put(field, value.trim().take(2000))
         }
         // Preserve an explicitly reported day even if the tool omitted the separate time field.
