@@ -75,3 +75,13 @@ redirects, and reject cross-origin pagination/detail references. Patient context
 validated on every medication request; query-only pagination preserves the resource
 path. The main and authorization Activities share one encrypted ledger instance so
 the foreground import cannot be overwritten by an older MainActivity snapshot.
+
+
+
+## Consolidated Android app — 0.23
+
+Use the original-key-signed Tracker release as the single ongoing app. It updates
+0.20 in place and includes the Preview design/features. Preview's separate test
+identity is retained only for an optional one-time saved-record transfer update.
+See [installation and migration](docs/app-consolidation.md). Do not uninstall
+Tracker or Preview before verifying the corresponding records.

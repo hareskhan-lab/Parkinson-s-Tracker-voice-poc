@@ -13,8 +13,9 @@ android {
         buildConfigField("String", "RUSH_CLIENT_ID", "\"$rushClientId\"")
         minSdk = 26
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.22"
+        versionCode = 23
+        versionName = "0.23"
+        manifestPlaceholders["migrationExported"] = "false"
     }
     signingConfigs {
         getByName("debug") {
@@ -34,6 +35,7 @@ android {
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".preview"
+            manifestPlaceholders["migrationExported"] = "true"
             manifestPlaceholders["appAuthRedirectScheme"] = "com.hareskhan.parkinsonvoicepoc.preview"
             versionNameSuffix = "-preview"
             resValue("string", "app_name", "Parkinson’s Preview")
@@ -63,6 +65,7 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("org.json:json:20240303")
 }
+
 
 
 

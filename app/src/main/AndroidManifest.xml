@@ -11,7 +11,12 @@
     <uses-permission android:name="android.permission.health.READ_HEART_RATE"/>
     <uses-permission android:name="android.permission.health.READ_SLEEP"/>
     <uses-permission android:name="android.permission.health.READ_EXERCISE"/>
+    <queries>
+        <package android:name="com.hareskhan.parkinsonvoicepoc"/>
+        <package android:name="com.hareskhan.parkinsonvoicepoc.preview"/>
+    </queries>
     <application android:theme="@style/AppTheme" android:label="@string/app_name" android:allowBackup="false" android:enableOnBackInvokedCallback="false">
+        <activity android:name=".PreviewExportActivity" android:exported="${migrationExported}"/>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
@@ -32,5 +37,6 @@
         </receiver>
     </application>
 </manifest>
+
 
 

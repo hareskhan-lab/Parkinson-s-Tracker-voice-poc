@@ -66,6 +66,18 @@ class MainActivity : Activity() {
     override fun onBackPressed(){if(::ui.isInitialized && ui.screen!="Home")ui.goHome()else super.onBackPressed()}
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?){
         super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==PreviewTransfer.REQUEST && resultCode==RESULT_OK && ::records.isInitialized){
+            try {
+                val incoming=PreviewMerge.parse(data?.getStringExtra(PreviewTransfer.PAYLOAD) ?: throw IllegalArgumentException("No records returned."))
+                android.app.AlertDialog.Builder(this).setTitle("Add Preview records?").setMessage("Existing Tracker records will be kept. Copied medication reminders will be off until reviewed.")
+                    .setPositiveButton("Add records") { _,_->
+                        try {
+                            val result=records.mergePreview(incoming);ui.render()
+                            android.app.AlertDialog.Builder(this).setTitle("Copy complete").setMessage("Added ${result.added} saved records; kept ${result.existing} existing records. Check your history and medications. Review unfinished drafts in Preview before uninstalling it. Until then, turn off Preview’s reminders to avoid duplicate alerts.").setPositiveButton("OK",null).show()
+                        } catch(_:Exception){ui.error("Could not save the transfer. Keep Preview installed; its records are unchanged.")}
+                    }.setNegativeButton("Cancel",null).show()
+            } catch(_:Exception){ui.error("Could not read the Preview transfer. Nothing was removed; keep both apps installed.")}
+        }
         if(requestCode==MedicalImportUi.PICK_FILE && resultCode==RESULT_OK && data?.data!=null && ::records.isInitialized){MedicalImportUi(this,records,{ui.render()}).readFile(data.data!!)}
     }
     override fun onResume(){super.onResume();if(::ui.isInitialized){ReminderEngine.rebuild(this);ui.render()}}
@@ -102,8 +114,9 @@ class MainActivity : Activity() {
         form.addView(Button(this).apply { text="Save access token"; setOnClickListener { try { val value=field.text.toString().trim(); require(value.isNotBlank()); saveAccessToken(value); savedToken=value; field.text.clear(); Toast.makeText(this@MainActivity,"Access token saved",Toast.LENGTH_SHORT).show() } catch(_:Exception) { ui.error("Could not save the access token.") } } })
         form.addView(Button(this).apply { text="Remove saved token"; setOnClickListener { android.app.AlertDialog.Builder(this@MainActivity).setTitle("Remove voice token?").setPositiveButton("Remove") { _,_-> tokenFile.delete(); savedToken=null; stopConversation() }.setNegativeButton("Keep",null).show() } })
         form.addView(Button(this).apply{text="Reminders";setOnClickListener{DailyUi(this@MainActivity,records,{ui.render()}).reminders()}})
-        form.addView(TextView(this).apply { text="Version 0.22 · Android. Records remain encrypted on this phone. Voice uses the AI service. Optional alerts are configured under Home → Reminders. Alarm volume and Android permissions affect alerts." })
-        android.app.AlertDialog.Builder(this).setTitle("Settings").setView(form).setPositiveButton("Done",null).show()
+        if(packageName==PreviewTransfer.TRACKER && PreviewTransfer.trusted(this,PreviewTransfer.PREVIEW))form.addView(Button(this).apply{text="Copy saved records from Preview";setOnClickListener{PreviewTransfer.start(this@MainActivity)}})
+        form.addView(TextView(this).apply { text="Version ${BuildConfig.VERSION_NAME} · Android. Records remain encrypted on this phone. Voice uses the AI service. Optional alerts are configured under Home → Reminders. Alarm volume and Android permissions affect alerts." })
+        android.app.AlertDialog.Builder(this).setTitle("Settings").setView(ScrollView(this).apply{addView(form)}).setPositiveButton("Done",null).show()
     }
     private fun beginVoice(purpose: String) { ui.screen="Assistant"; if(connecting && purpose.isNotBlank()) stopConversation(); voicePurpose=purpose; ui.render(); prepareAndConnect() }
     private fun prepareAndConnect() {
@@ -201,5 +214,6 @@ class MainActivity : Activity() {
     }
 
 }
+
 
 

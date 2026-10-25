@@ -59,6 +59,13 @@ class EntryStore(private val context: Context) {
         } catch (e: Exception) { file.failWrite(output); throw e }
     }
     private fun copy() = JSONObject(data.toString())
+    @Synchronized fun transferSnapshot(): JSONObject = PreviewMerge.snapshot(data)
+    @Synchronized fun mergePreview(incoming: JSONObject): PreviewMerge.Result {
+        val result = PreviewMerge.merge(data, incoming)
+        write(result.data)
+        ReminderEngine.rebuild(context)
+        return result
+    }
     @Synchronized fun healthRecords():List<JSONObject> = HealthLedger.rows(data)
     @Synchronized fun replaceHealth(kind:String,start:Long,end:Long,rows:List<JSONObject>){write(HealthLedger.replace(data,kind,start,end,rows))}
     @Synchronized fun clearHealth(){write(copy().put("health_imports",JSONArray()))}
@@ -155,4 +162,5 @@ class EntryStore(private val context: Context) {
         discardDraft()
     }
 }
+
 
