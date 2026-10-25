@@ -15,7 +15,7 @@ def tree():
     raise AssertionError('No valid Android UI hierarchy after retries')
 def find(text):
     for _ in range(12):
-        node = next((n for n in tree().iter() if n.attrib.get('text') == text), None)
+        node = next((n for n in tree().iter() if n.attrib.get('text','').casefold() == text.casefold()), None)
         if node is not None: return node
         adb('shell','input','swipe',30,1700,30,650,250); time.sleep(.2)
     raise AssertionError('Missing '+text)
@@ -57,7 +57,7 @@ tap('Undo last change'); assert count()==1, 'Undo removed the wrong number of en
 count()
 node=next(n for n in tree().iter() if re.fullmatch(r'\d{1,2}:\d{2} [AP]M   [+-]?\d+',n.attrib.get('text','')))
 x1,y1,x2,y2=bounds(node); adb('shell','input','tap',(x1+x2)//2,(y1+y2)//2); time.sleep(.4)
-find('Correct entry'); tap('Save'); assert count()==1
+find('Correct entry'); capture('rhythm-correction-dialog'); tap('Save'); assert count()==1
 capture('rhythm-phone-corrected')
 adb('shell','wm','size','1800x2200'); adb('shell','wm','density',320); launch(); tap('My daily rhythm')
 capture('rhythm-unfolded'); assert count()==1

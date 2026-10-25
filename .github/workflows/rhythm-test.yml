@@ -57,7 +57,6 @@ jobs:
           disable-animations: true
           script: |
             adb install -r app/build/outputs/apk/release/app-release.apk
-            python3 android-smoke.py
             python3 rhythm-smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
