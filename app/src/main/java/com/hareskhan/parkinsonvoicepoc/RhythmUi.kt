@@ -75,7 +75,7 @@ class RhythmUi(private val a: Activity, private val store: EntryStore) {
         panel.addView(graph, LinearLayout.LayoutParams(-1, chartHeight))
         panel.addView(status)
         panel.addView(label("+100 Feeling my best\n0 Neutral · neither ON nor OFF\n−100 My worst OFF"))
-        panel.addView(label("Dashed plum line: −20 personal reference. Points are your reports; dotted links only join reports within 90 minutes. Gaps mean unknown. Pill checkpoints show actual logged doses, not planned times.", 14f))
+        panel.addView(label(RhythmConnections.LEGEND, 14f))
         if (undo != null) panel.addView(action("Undo last change") {
             try { undo?.invoke(); undo = null; refresh() } catch (e: Exception) { failure(e) }
         })
@@ -142,3 +142,4 @@ class RhythmUi(private val a: Activity, private val store: EntryStore) {
     private fun failure(e: Exception) { AlertDialog.Builder(a).setTitle("Could not save change").setMessage(e.message ?: "Please retry.").setPositiveButton("OK", null).show() }
     private fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("h:mm a"))
 }
+

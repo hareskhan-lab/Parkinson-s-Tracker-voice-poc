@@ -13,8 +13,8 @@ android {
         buildConfigField("String", "RUSH_CLIENT_ID", "\"$rushClientId\"")
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "0.23"
+        versionCode = 24
+        versionName = "0.24"
         manifestPlaceholders["migrationExported"] = "false"
     }
     signingConfigs {
@@ -65,6 +65,7 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("org.json:json:20240303")
 }
+
 
 
 

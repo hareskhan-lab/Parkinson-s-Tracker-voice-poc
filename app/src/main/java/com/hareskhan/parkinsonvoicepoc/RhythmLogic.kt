@@ -47,3 +47,22 @@ object RhythmLogic {
         kotlin.math.round((neutralY - y) * 100 / height).toInt().coerceIn(-100, 100)
     fun signed(score: Int) = if (score > 0) "+$score" else score.toString()
 }
+
+/** Display connections only; these never create observations or close the daily loop. */
+object RhythmConnections {
+    const val MAX_REPORTED_INTERVAL_MS = 90 * 60 * 1000L
+    const val LEGEND = "Solid colored links join reports up to 90 minutes apart. Gray dotted links: no check-ins between reports; the path is not a recorded feeling. Dashed plum line: −20 personal reference. Pill checkpoints show actual logged doses."
+    data class Segment(val start: Long, val end: Long, val startScore: Int, val endScore: Int) {
+        val duration get() = end - start
+        val isGap get() = duration > MAX_REPORTED_INTERVAL_MS
+        fun time(fraction: Double) = start + (duration * fraction).toLong()
+        fun score(fraction: Double) = startScore * (1 - fraction) + endScore * fraction
+    }
+    fun segments(entries: List<JSONObject>, window: RhythmWindow): List<Segment> = entries
+        .filter { window.contains(it.getLong("at_ms")) }.sortedBy { it.getLong("at_ms") }
+        .zipWithNext().mapNotNull { (a, b) ->
+            val start = a.getLong("at_ms"); val end = b.getLong("at_ms")
+            if (end <= start) null else Segment(start, end, a.getInt("score"), b.getInt("score"))
+        }
+}
+

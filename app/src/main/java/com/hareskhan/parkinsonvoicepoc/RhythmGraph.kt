@@ -100,14 +100,23 @@ class RhythmGraph(
         val ref=Path();for(i in 0..160){val p=project(i/160.0,-20.0);if(i==0)ref.moveTo(p.x,p.y)else ref.lineTo(p.x,p.y)}
         paint.style=Paint.Style.STROKE;paint.strokeWidth=1.4f;paint.pathEffect=DashPathEffect(floatArrayOf(5f,7f),0f);paint.color=Color.argb(150,199,130,218);c.drawPath(ref,paint);paint.pathEffect=null;paint.style=Paint.Style.FILL
         val visible=entries.filter{window.contains(it.getLong("at_ms"))}.sortedBy{it.getLong("at_ms")}
-        // Only join actual observations close enough in time. No wraparound or predicted effect.
-        for((a,b) in visible.zipWithNext()){
-            val first=a.getLong("at_ms");val last=b.getLong("at_ms");if(last-first !in 1L..5400000L)continue
-            val samples=(0..20).map{i->val f=i/20.0;point(first+((last-first)*f).toLong(),a.getInt("score")*(1-f)+b.getInt("score")*f)}
-            val bases=(20 downTo 0).map{i->point(first+((last-first)*i/20.0).toLong())}
-            val shade=color(b.getDouble("score"));polygon(c,samples+bases,Color.argb(30,Color.red(shade),Color.green(shade),Color.blue(shade)))
+        val connections=RhythmConnections.segments(visible,window)
+        // Missing intervals are gray, dotted and unshaded, without synthetic report points.
+        for(segment in connections){
+            if(segment.isGap){
+                val path=Path()
+                for(i in 0..160){val f=i/160.0;val p=point(segment.time(f),segment.score(f));if(i==0)path.moveTo(p.x,p.y)else path.lineTo(p.x,p.y)}
+                paint.style=Paint.Style.STROKE;paint.shader=null;paint.strokeCap=Paint.Cap.ROUND
+                paint.strokeWidth=2.4f;paint.color=Color.rgb(153,172,182)
+                paint.pathEffect=DashPathEffect(floatArrayOf(1f,7f),0f);c.drawPath(path,paint)
+                paint.pathEffect=null;paint.style=Paint.Style.FILL
+                continue
+            }
+            val samples=(0..20).map{i->val f=i/20.0;point(segment.time(f),segment.score(f))}
+            val bases=(20 downTo 0).map{i->point(segment.time(i/20.0))}
+            val shade=color(segment.endScore.toDouble());polygon(c,samples+bases,Color.argb(30,Color.red(shade),Color.green(shade),Color.blue(shade)))
             samples.zipWithNext().forEachIndexed{i,(p,q)->
-                val col=color(a.getDouble("score")+(b.getDouble("score")-a.getDouble("score"))*i/20)
+                val col=color(segment.score(i/20.0))
                 paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.strokeWidth=9f;paint.color=Color.argb(30,Color.red(col),Color.green(col),Color.blue(col));c.drawLine(p.x,p.y,q.x,q.y,paint)
                 paint.strokeWidth=3.6f;paint.color=col;c.drawLine(p.x,p.y,q.x,q.y,paint)
             };paint.style=Paint.Style.FILL
@@ -118,6 +127,16 @@ class RhythmGraph(
             sphere(c,p,5.2f,color(e.getDouble("score")))
         }
         wall(c,true)
+        // Label the longest missing interval to explain the dots without crowding the lap.
+        connections.filter{it.isGap}.maxByOrNull{it.duration}?.let{gap->
+            val p=point(gap.time(.5),gap.score(.5));val label="No check-ins"
+            paint.textSize=max(14f,12*resources.displayMetrics.scaledDensity/viewScale)
+            paint.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
+            val w=paint.measureText(label);val x=(p.x-w/2).coerceIn(88f,max(88f,590f-w));val y=(p.y-12).coerceIn(64f,409f)
+            val fm=paint.fontMetrics;paint.style=Paint.Style.FILL;paint.shader=null;paint.pathEffect=null;paint.color=Color.argb(230,21,23,25)
+            c.drawRoundRect(RectF(x-6,y+fm.ascent-4,x+w+6,y+fm.descent+4),5f,5f,paint)
+            text(c,label,x,y,Color.rgb(174,191,200),14f)
+        }
         hits.clear()
         doses.sortedBy{it.first}.forEachIndexed{i,(ms,e)->if(ms in window.start..window.end){
             val p=point(ms);hits.add(Triple(PointF(p.x,p.y),ms,e));sphere(c,p,9f,plum)
@@ -183,3 +202,4 @@ class RhythmGraph(
         AlertDialog.Builder(context).setTitle("How I feel now").setView(picker).setPositiveButton("Record"){_,_->save(picker.value-100,System.currentTimeMillis())}.setNegativeButton("Cancel",null).show();return true
     }
 }
+

@@ -85,3 +85,12 @@ Use the original-key-signed Tracker release as the single ongoing app. It update
 identity is retained only for an optional one-time saved-record transfer update.
 See [installation and migration](docs/app-consolidation.md). Do not uninstall
 Tracker or Preview before verifying the corresponding records.
+
+
+## Missing check-ins — Android 0.24
+
+Adjacent reports more than 90 minutes apart now have a gray dotted connector,
+without colored fill or synthetic report points. The longest visible gap is labeled
+“No check-ins”; the chart legend distinguishes these intervals from solid report
+connections. Rotation and zoom use the same cylinder projection for both styles.
+The display does not close the day loop, extend past the last report or modify records.

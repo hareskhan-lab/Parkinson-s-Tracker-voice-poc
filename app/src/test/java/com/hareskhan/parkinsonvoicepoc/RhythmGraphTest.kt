@@ -22,6 +22,15 @@ import java.time.*
 @Config(sdk=[34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class RhythmGraphTest{
+    @Test fun missingIntervalsRenderDottedAtPhoneAndUnfoldedSizesWithoutWriting(){
+        val a=Robolectric.buildActivity(Activity::class.java).setup().get()
+        val day=LocalDate.now().minusDays(1);val bounds=RhythmWindow.day(day)
+        val entries=listOf(30 to 60,60 to 10,420 to -40,450 to 65,780 to 40).map{(minute,score)->JSONObject().put("id","gap-$minute").put("at_ms",bounds.start+minute*60000L).put("score",score)}
+        val before=entries.map{it.toString()};var writes=0
+        render(RhythmGraph(a,day,entries,emptyList(),save={_,_->writes++}),"cylinder-dotted-gaps-phone")
+        render(RhythmGraph(a,day,entries,emptyList(),initialYaw=1.1,save={_,_->writes++}),"cylinder-dotted-gaps-unfolded",1800,1400)
+        assertEquals(0,writes);assertEquals(before,entries.map{it.toString()})
+    }
     private fun render(view:View,name:String,width:Int=1080,height:Int=880){
         view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));view.layout(0,0,width,height)
         val bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);view.draw(Canvas(bitmap))
@@ -90,3 +99,4 @@ class RhythmGraphTest{
         }
     }
 }
+
