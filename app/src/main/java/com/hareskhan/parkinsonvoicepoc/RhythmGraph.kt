@@ -98,14 +98,12 @@ class RhythmGraph(
     }
     override fun onDraw(c:Canvas){
         super.onDraw(c);c.drawColor(bg)
-        viewScale=min(width/600f,height/480f);dx=(width-600*viewScale)/2;dy=(height-480*viewScale)/2
+        viewScale=min(width/640f,height/560f);dx=(width-640*viewScale)/2;dy=(height-560*viewScale)/2
         c.save();c.translate(dx,dy);c.scale(viewScale,viewScale)
         paint.shader=RadialGradient(320f,360f,255f,intArrayOf(Color.argb(20,70,70,75),Color.TRANSPARENT),null,Shader.TileMode.CLAMP)
         c.drawOval(70f,290f,570f,450f,paint);paint.shader=null
         wall(c,false)
         polygon(c,(0..96).map{project(it/96.0,0.0)},Color.argb(8,210,218,218))
-        val ref=Path();for(i in 0..160){val p=project(i/160.0,-20.0);if(i==0)ref.moveTo(p.x,p.y)else ref.lineTo(p.x,p.y)}
-        paint.style=Paint.Style.STROKE;paint.strokeWidth=1.4f;paint.pathEffect=DashPathEffect(floatArrayOf(5f,7f),0f);paint.color=Color.argb(150,199,130,218);c.drawPath(ref,paint);paint.pathEffect=null;paint.style=Paint.Style.FILL
         val visible=entries.filter{window.contains(it.getLong("at_ms"))}.sortedBy{it.getLong("at_ms")}
         val connections=RhythmConnections.segments(visible,window)
         // Missing intervals are gray, dotted and unshaded, without synthetic report points.
@@ -120,8 +118,7 @@ class RhythmGraph(
                 continue
             }
             val samples=(0..20).map{i->val f=i/20.0;point(segment.time(f),segment.score(f))}
-            val bases=(20 downTo 0).map{i->point(segment.time(i/20.0))}
-            val shade=color(segment.endScore.toDouble());polygon(c,samples+bases,Color.argb(30,Color.red(shade),Color.green(shade),Color.blue(shade)))
+
             samples.zipWithNext().forEachIndexed{i,(p,q)->
                 val col=color(segment.score(i/20.0))
                 paint.style=Paint.Style.STROKE;paint.strokeCap=Paint.Cap.ROUND;paint.strokeWidth=9f;paint.color=Color.argb(30,Color.red(col),Color.green(col),Color.blue(col));c.drawLine(p.x,p.y,q.x,q.y,paint)
@@ -130,21 +127,10 @@ class RhythmGraph(
         }
         visible.sortedBy{point(it.getLong("at_ms"),it.getDouble("score")).depth}.forEach{e->
             val p=point(e.getLong("at_ms"),e.getDouble("score"));val base=point(e.getLong("at_ms"))
-            paint.color=Color.argb(55,183,207,206);paint.strokeWidth=1f;c.drawLine(p.x,p.y,base.x,base.y,paint)
             sphere(c,p,5.2f,color(e.getDouble("score")))
         }
         wall(c,true)
         val occupied=mutableListOf<RectF>()
-        // Label the longest missing interval to explain the dots without crowding the lap.
-        connections.filter{it.isGap}.maxByOrNull{it.duration}?.let{gap->
-            val p=point(gap.time(.5),gap.score(.5));val label="No check-ins"
-            paint.textSize=max(14f,12*resources.displayMetrics.scaledDensity/viewScale)
-            paint.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
-            val w=paint.measureText(label);val x=(p.x-w/2).coerceIn(88f,max(88f,590f-w));val y=(p.y-12).coerceIn(64f,409f)
-            val fm=paint.fontMetrics;paint.style=Paint.Style.FILL;paint.shader=null;paint.pathEffect=null;paint.color=Color.argb(230,21,23,25)
-            val gapBox=RectF(x-6,y+fm.ascent-4,x+w+6,y+fm.descent+4);occupied.add(gapBox);c.drawRoundRect(gapBox,5f,5f,paint)
-            text(c,label,x,y,Color.rgb(174,191,200),14f)
-        }
         hits.clear();doseLabels.clear();axisLabels.clear()
         fun axisLabel(label:String,ms:Long,bold:Boolean=false,size:Float=11f):RectF{
             val p=point(ms);var vx=p.x-320f;var vy=(p.y-249f)*2.2f
@@ -162,29 +148,40 @@ class RhythmGraph(
             axisLabels.add(box);return box
         }
         val visibleDoses=doses.filter{window.contains(it.first)}.sortedBy{it.first}
-        visibleDoses.forEachIndexed{i,(ms,e)->
-            val p=point(ms);hits.add(Triple(PointF(p.x,p.y),ms,e));sphere(c,p,9f,plum)
-            paint.color=Color.WHITE;paint.strokeWidth=2.5f;c.drawLine(p.x-3,p.y+3,p.x+3,p.y-3,paint)
-            val name=e.optString("medication_name");val shortName=if(name.length>24)name.take(23)+"…"else name
-            val labelBox=axisLabel(RhythmAxis.doseLabel(shortName,ms),ms,true,12f)
-            doseLabels.add(Triple(labelBox,ms,e))
+        visibleDoses.sortedBy{point(it.first).depth}.forEach{(ms,e)->
+            val axis=point(ms);val radius=max(25f,22*resources.displayMetrics.density/viewScale)
+            var pillY=axis.y+radius+5f
+            var box=RectF(axis.x-radius,pillY-radius,axis.x+radius,pillY+radius)
+            repeat(6){if(occupied.any{RectF.intersects(it,box)}){pillY+=radius*2+8;box=RectF(axis.x-radius,pillY-radius,axis.x+radius,pillY+radius)}}
+            occupied.add(box);hits.add(Triple(PointF(axis.x,pillY),ms,e));doseLabels.add(Triple(box,ms,e))
+            paint.color=Color.argb(95,199,130,218);paint.strokeWidth=1f;c.drawLine(axis.x,axis.y+4,axis.x,pillY-10,paint)
+            c.save();c.rotate(35f,axis.x,pillY);paint.color=plum;paint.style=Paint.Style.FILL
+            c.drawRoundRect(RectF(axis.x-7,pillY-12,axis.x+7,pillY+12),7f,7f,paint)
+            paint.color=Color.rgb(99,65,115);paint.strokeWidth=1.5f;c.drawLine(axis.x-6,pillY,axis.x+6,pillY,paint);c.restore()
+            // Medication names stay in the tap detail; bold actual times sit below each pill.
+            if(axis.depth>=0 || window!=bounds){
+                paint.textSize=max(12f,12*resources.displayMetrics.scaledDensity/viewScale)
+                val time=clock(ms);val w=paint.measureText(time)
+                val tx=(axis.x-w/2).coerceIn(85f,max(85f,590f-w));val ty=pillY+radius+17
+                text(c,time,tx,ty,Color.rgb(221,210,232),12f,true)
+                doseLabels.add(Triple(RectF(tx-4,ty-paint.textSize,tx+w+4,ty+6),ms,e))
+            }
         }
         for(ms in RhythmAxis.hours(window)){
             val p=point(ms);val tick=point(ms,-4.0)
             paint.color=Color.argb(165,204,212,216);paint.strokeWidth=1f;c.drawLine(p.x,p.y,tick.x,tick.y,paint)
             // Exact dose times already have a bold medication/time label; don't duplicate that tick label.
-            if(visibleDoses.none{it.first/60000==ms/60000})axisLabel(clock(ms),ms)
+            val hour=Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).hour
+            if((window!=bounds || (hour%4==0 && p.depth>=0)) && visibleDoses.none{abs(it.first-ms)<20*60000L})axisLabel(clock(ms),ms)
         }
-        for(s in listOf(100,0,-100))text(c,RhythmLogic.signed(s),10f,254f-s*1.06f,size=21f)
-        if(recording && day==LocalDate.now() && window.contains(System.currentTimeMillis())){
-            val ms=if(pending!=null)at else System.currentTimeMillis();val base=point(ms)
-            val p=point(ms,(pending?:0).toDouble());val top=point(ms,100.0);val low=point(ms,-100.0)
-            paint.color=Color.argb(140,30,216,189);paint.strokeWidth=1.4f;c.drawLine(top.x,top.y,low.x,low.y,paint)
-            paint.color=Color.argb(45,30,216,189);c.drawCircle(p.x,p.y,22f,paint);sphere(c,p,11f,teal)
-            text(c,if(pending==null)"NOW"else RhythmLogic.signed(pending!!),(p.x-18).coerceIn(90f,480f),(p.y-28).coerceIn(35f,420f),teal,23f)
+        for(s in listOf(100,0,-100))text(c,RhythmLogic.displayScore(s),10f,254f-s*1.06f,size=21f)
+        if(recording && day==LocalDate.now() && window.contains(System.currentTimeMillis()) && (pending!=null || visible.isNotEmpty())){
+            val latest=visible.lastOrNull()
+            val ms=if(pending!=null)at else latest!!.getLong("at_ms")
+            val p=point(ms,(pending?:latest?.getInt("score")?:0).toDouble())
+            paint.color=Color.argb(35,30,216,189);c.drawCircle(p.x,p.y,15f,paint);sphere(c,p,6f,teal)
+            if(pending!=null)text(c,RhythmLogic.displayScore(pending!!),(p.x-18).coerceIn(90f,480f),(p.y-24).coerceIn(35f,420f),teal,20f)
         }
-        text(c,"+100  Feeling my best",84f,32f,teal,19f)
-        text(c,"−100  Worst OFF",84f,456f,Color.rgb(244,146,136),19f)
         c.restore()
     }
     private fun clock(ms:Long)=Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
@@ -193,7 +190,7 @@ class RhythmGraph(
         // Projection changes height slightly with depth; inverse by monotonic binary search.
         var low=-100.0;var high=100.0
         repeat(18){val mid=(low+high)/2;if(point(at,mid).y>yy)low=mid else high=mid}
-        return ((low+high)/2).roundToInt().coerceIn(-100,100)
+        return RhythmLogic.quantize(((low+high)/2).roundToInt())
     }
     override fun onTouchEvent(e:MotionEvent):Boolean{
         scaleGesture.onTouchEvent(e)
@@ -229,8 +226,8 @@ class RhythmGraph(
     private fun canRecord()=recording && day==LocalDate.now() && window.contains(at)
     override fun performClick():Boolean{
         super.performClick();at=System.currentTimeMillis();if(!canRecord())return true
-        val picker=NumberPicker(context).apply{minValue=0;maxValue=200;value=100;wrapSelectorWheel=false;displayedValues=(-100..100).map{RhythmLogic.signed(it)}.toTypedArray();descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS}
-        AlertDialog.Builder(context).setTitle("How I feel now").setView(picker).setPositiveButton("Record"){_,_->save(picker.value-100,System.currentTimeMillis())}.setNegativeButton("Cancel",null).show();return true
+        val picker=NumberPicker(context).apply{minValue=0;maxValue=20;value=10;wrapSelectorWheel=false;displayedValues=(-10..10).map{RhythmLogic.signed(it)}.toTypedArray();descendantFocusability=android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS}
+        AlertDialog.Builder(context).setTitle("How I feel now").setView(picker).setPositiveButton("Record"){_,_->save((picker.value-10)*10,System.currentTimeMillis())}.setNegativeButton("Cancel",null).show();return true
     }
 }
 

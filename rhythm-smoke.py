@@ -29,8 +29,13 @@ def graph():
  node=next(n for n in tree().iter() if n.attrib.get('content-desc','').startswith('Daily rhythm 3D cylinder.'))
  return bounds(node)
 def count():
- for _ in range(4):scroll()
- return len([n for n in tree().iter() if re.fullmatch(r'\d{1,2}:\d{2} [AP]M   [+-]?\d+',n.attrib.get('text',''))])
+ for _ in range(5):
+  nodes=list(tree().iter())
+  summary=next((n for n in nodes if re.fullmatch(r'Recorded feelings · \d+',n.attrib.get('text',''))),None)
+  if summary is not None:return int(summary.attrib['text'].rsplit(' ',1)[1])
+  if any('No feelings recorded' in n.attrib.get('text','') for n in nodes):return 0
+  scroll()
+ raise AssertionError('Missing recorded-feelings summary')
 adb('shell','wm','size','1080x2400');adb('shell','wm','density',420);launch();capture('tesla-home-phone')
 for section,expected in [('Activity','Start activity'),('Meals','Log a meal'),('Sleep','Going to sleep'),('Watches & health','Import last 7 days'),('MyChart medications','Import medication file')]:
  tap(section);find(expected);capture('section-'+section.split()[0].lower());home()
@@ -40,7 +45,8 @@ adb('shell','input','swipe',x,y,x+150,y,500);assert count()==0,'Rotation saved a
 x1,y1,x2,y2=graph();x=(x1+x2)//2;y=(y1+y2)//2
 adb('shell','input','swipe',x,y+80,x,y-80,500);find('Undo last change');assert count()==1
 launch();tap('My daily rhythm');assert count()==1,'Feeling did not persist'
-node=next(n for n in tree().iter() if re.fullmatch(r'\d{1,2}:\d{2} [AP]M   [+-]?\d+',n.attrib.get('text','')))
+tap('Recorded feelings · 1')
+node=next(n for n in tree().iter() if re.fullmatch(r'\d{1,2}:\d{2} [AP]M   [+-]?\d+(?:\.\d+)?',n.attrib.get('text','')))
 x1,y1,x2,y2=bounds(node);adb('shell','input','tap',(x1+x2)//2,(y1+y2)//2);find('Correct entry');capture('entry-correction');tap('Save');assert count()==1
 adb('shell','wm','size','1800x2200');adb('shell','wm','density',320);launch();capture('tesla-home-unfolded');tap('My daily rhythm');capture('cylinder-unfolded');assert count()==1
 print('Vertical menu, separate Activity/Meals/Sleep, health and MyChart screens, rotation, recording, restart persistence and correction passed at phone/unfolded sizes.')

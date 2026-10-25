@@ -13,8 +13,8 @@ android {
         buildConfigField("String", "RUSH_CLIENT_ID", "\"$rushClientId\"")
         minSdk = 26
         targetSdk = 35
-        versionCode = 27
-        versionName = "0.27"
+        versionCode = 28
+        versionName = "0.28"
         manifestPlaceholders["migrationExported"] = "false"
     }
     signingConfigs {

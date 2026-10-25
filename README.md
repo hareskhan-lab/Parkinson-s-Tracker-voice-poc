@@ -139,3 +139,18 @@ feeling wave on charcoal. Android adaptive and round launcher resources use an
 inset transparent foreground to retain the orb inside system masks. Legacy density
 assets and an Android 13+ themed monochrome emblem are included. The original
 Tracker package ID and signing identity are retained for an in-place update.
+
+## Daily rhythm declutter — Android 0.28
+
+The rotating cylinder keeps faint green and red films, a clear feeling trace,
+hourly tick marks, and fewer full-day time labels. Purple medication pills sit
+below the circular time axis; tapping a pill or its bold actual time opens the
+dose details. Medication names, gap explanations, repeated scale captions,
+reference rings and vertical curtains no longer cover the trace. The reading
+help and recorded-feeling history expand on demand.
+
+The visible scale is −10 to +10. New tap, drag, exact-entry and hourly check-ins
+use whole displayed numbers. Existing stored scores retain their precision:
++55 displays as +5.5. Correcting only an old entry's timestamp preserves its
+original score. Internal storage remains on the original scale for compatibility.
+Application ID and persistent signing identity stay unchanged; install as Update.

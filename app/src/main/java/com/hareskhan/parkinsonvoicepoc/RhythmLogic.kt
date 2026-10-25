@@ -12,7 +12,7 @@ object RhythmLogic {
     fun validate(entry: JSONObject, now: Long = System.currentTimeMillis()): JSONObject {
         val score = entry.getDouble("score")
         require(score.isFinite() && score in -100.0..100.0 && score == score.toInt().toDouble()) {
-            "Choose a whole-number feeling from −100 to +100."
+            "Choose a valid feeling score."
         }
         val time = entry.getLong("at_ms")
         require(time > 0 && time <= now) { "Choose a recorded time that is not in the future." }
@@ -45,13 +45,20 @@ object RhythmLogic {
     }
     fun scoreAt(y: Float, neutralY: Float, height: Float): Int =
         kotlin.math.round((neutralY - y) * 100 / height).toInt().coerceIn(-100, 100)
+    // Retain the original stored scale so upgrades preserve every existing report.
+    fun displayScore(score: Int): String {
+        val value = score / 10.0
+        val number = if (score % 10 == 0) (score / 10).toString() else String.format(java.util.Locale.US, "%.1f", value)
+        return if (score > 0) "+$number" else number
+    }
+    fun quantize(score: Int) = (kotlin.math.round(score / 10.0).toInt() * 10).coerceIn(-100, 100)
     fun signed(score: Int) = if (score > 0) "+$score" else score.toString()
 }
 
 /** Display connections only; these never create observations or close the daily loop. */
 object RhythmConnections {
     const val MAX_REPORTED_INTERVAL_MS = 90 * 60 * 1000L
-    const val LEGEND = "Solid colored links join reports up to 90 minutes apart. Gray dotted links: no check-ins between reports; the path is not a recorded feeling. Dashed plum line: −20 personal reference. Pill checkpoints show actual logged doses."
+    const val LEGEND = "Solid colored links join reports up to 90 minutes apart. Gray dotted links: no check-ins between reports; the path is not a recorded feeling. Pill checkpoints show actual logged doses."
     data class Segment(val start: Long, val end: Long, val startScore: Int, val endScore: Int) {
         val duration get() = end - start
         val isGap get() = duration > MAX_REPORTED_INTERVAL_MS

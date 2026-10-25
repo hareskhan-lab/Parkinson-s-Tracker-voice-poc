@@ -125,7 +125,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         val today=feelings.filter{RhythmLogic.onDay(it.getLong("at_ms"),day)}
         body.addView(RhythmGraph(a,day,today,doses,recording=false),LinearLayout.LayoutParams(-1,dp(220)))
         val latest=today.lastOrNull()
-        body.addView(label(if(latest==null)"Your next check-in starts here"else "Last feeling ${RhythmLogic.signed(latest.getInt("score"))} · ${DailyLogic.time(latest.getLong("at_ms"))}",16f,muted))
+        body.addView(label(if(latest==null)"Your next check-in starts here"else "Last feeling ${RhythmLogic.displayScore(latest.getInt("score"))} · ${DailyLogic.time(latest.getLong("at_ms"))}",16f,muted))
         body.addView(action(if(profiles.isEmpty())"Set up medication"else"Log a dose",true){if(profiles.isEmpty()){screen="Medications";render();catalog()}else chooseDose()})
         gap(16)
         row("Check in now","One tap to record how you feel"){HourlyCheckIns.open(a)}

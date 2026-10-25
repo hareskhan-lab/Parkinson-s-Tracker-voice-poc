@@ -37,7 +37,6 @@ class RhythmUi(private val a: Activity, private val store: EntryStore) {
         refresh()
     }
     private fun fill(panel: LinearLayout, refresh: () -> Unit) {
-        panel.addView(label("Your 24-hour lap", 27f))
         val days=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL}
         fun moveDay(delta:Long){day=day.plusDays(delta);window=RhythmWindow.day(day);yaw=0.0;undo=null;refresh()}
         days.addView(action("‹"){moveDay(-1)}.apply{contentDescription="Previous day"},LinearLayout.LayoutParams(dp(48),dp(56)))
@@ -57,14 +56,14 @@ class RhythmUi(private val a: Activity, private val store: EntryStore) {
         if(window != RhythmWindow.day(day))panel.addView(action("Show full day"){window=RhythmWindow.day(day);refresh()})
         val graph = RhythmGraph(a, day, entries, doses, window, yaw,
             windowChanged = { w, angle -> window=w;yaw=angle;interval.text=windowLabel() },
-            preview = { status.text = "How I feel: ${RhythmLogic.signed(it)} · release to save" },
+            preview = { status.text = "How I feel: ${RhythmLogic.displayScore(it)} · release to save" },
             cancelled = { status.text = "Gesture cancelled · nothing recorded" },
             save = { score, at ->
                 val entry = JSONObject().put("id", UUID.randomUUID().toString()).put("score", score).put("at_ms", at)
                 try {
                     store.saveRhythm(entry)
                     undo = { store.removeRhythm(entry.getString("id")) }; refresh()
-                    Toast.makeText(a, "Saved ${RhythmLogic.signed(score)} · ${clock(at)}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(a, "Saved ${RhythmLogic.displayScore(score)} · ${clock(at)}", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) { failure(e) }
             }, dose = { e, at ->
                 AlertDialog.Builder(a).setTitle(RhythmAxis.doseLabel(e.optString("medication_name"),at))
@@ -74,14 +73,21 @@ class RhythmUi(private val a: Activity, private val store: EntryStore) {
         val chartHeight=((a.resources.displayMetrics.widthPixels-dp(48))*0.8f).toInt().coerceIn(dp(290),dp(540))
         panel.addView(graph, LinearLayout.LayoutParams(-1, chartHeight))
         panel.addView(status)
-        panel.addView(label("+100 Feeling my best\n0 Neutral · neither ON nor OFF\n−100 My worst OFF"))
-        panel.addView(label(RhythmConnections.LEGEND, 14f))
+        var explanation: TextView? = null
+        panel.addView(action("How to read this") {
+            if(explanation==null){explanation=label("+10 Feeling my best · 0 Neutral · −10 Worst OFF\n"+RhythmConnections.LEGEND,14f);panel.addView(explanation)}
+            else {panel.removeView(explanation);explanation=null}
+        })
         if (undo != null) panel.addView(action("Undo last change") {
             try { undo?.invoke(); undo = null; refresh() } catch (e: Exception) { failure(e) }
         })
-        if (entries.isEmpty()) panel.addView(label("No feelings recorded for this day. Your first touch starts your history."))
-        else panel.addView(label("Recorded feelings · tap to correct", 21f))
-        for (entry in entries.reversed()) panel.addView(action("${clock(entry.getLong("at_ms"))}   ${RhythmLogic.signed(entry.getInt("score"))}") { edit(entry, refresh) })
+        if (entries.isEmpty()) panel.addView(label("No feelings recorded for this day. Tap the graph for your first check-in."))
+        else {
+            val history=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;visibility=View.GONE}
+            panel.addView(action("Recorded feelings · ${entries.size}"){history.visibility=if(history.visibility==View.GONE)View.VISIBLE else View.GONE})
+            for(entry in entries.reversed())history.addView(action("${clock(entry.getLong("at_ms"))}   ${RhythmLogic.displayScore(entry.getInt("score"))}"){edit(entry,refresh)})
+            panel.addView(history)
+        }
         panel.addView(label("Your personal feeling scale, not measured medication effectiveness or advice to change dose timing.", 14f))
     }
     fun saveState(state:android.os.Bundle){state.putString("rhythm_day",day.toString());state.putLong("rhythm_start",window.start);state.putLong("rhythm_end",window.end);state.putDouble("rhythm_yaw",yaw)}
@@ -113,8 +119,8 @@ class RhythmUi(private val a: Activity, private val store: EntryStore) {
         val entry = JSONObject(original.toString())
         val body = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
         val picker = NumberPicker(a).apply {
-            minValue = 0; maxValue = 200; displayedValues = (-100..100).map { RhythmLogic.signed(it) }.toTypedArray()
-            value = entry.getInt("score") + 100; wrapSelectorWheel = false
+            minValue = 0; maxValue = 20; displayedValues = (-10..10).map { RhythmLogic.signed(it) }.toTypedArray()
+            value = (RhythmLogic.quantize(entry.getInt("score")) / 10) + 10; wrapSelectorWheel = false
             descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         body.addView(label("Correct your recorded feeling")); body.addView(picker)
@@ -124,7 +130,7 @@ class RhythmUi(private val a: Activity, private val store: EntryStore) {
         dialog.setOnShowListener {
             dialog.getButton(-1).setOnClickListener {
                 try {
-                    entry.put("score", picker.value - 100); store.saveRhythm(entry)
+                    if(picker.value != (RhythmLogic.quantize(original.getInt("score"))/10)+10) entry.put("score", (picker.value - 10) * 10); store.saveRhythm(entry)
                     undo = { store.saveRhythm(original) }; dialog.dismiss(); refresh()
                 } catch (e: Exception) { failure(e) }
             }
