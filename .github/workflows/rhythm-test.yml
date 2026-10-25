@@ -11,6 +11,7 @@ concurrency:
 jobs:
   build:
     env:
+      RUSH_EPIC_CLIENT_ID: ${{ vars.RUSH_EPIC_CLIENT_ID }}
       CLOUDFLARE_READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
     runs-on: ubuntu-latest
     steps:
@@ -66,7 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ParkinsonVoicePOC-0.21-signed
+          name: ParkinsonVoicePOC-0.22-signed
           path: app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         if: always()

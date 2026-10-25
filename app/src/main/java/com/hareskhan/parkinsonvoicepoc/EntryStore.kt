@@ -21,6 +21,9 @@ class EntryStore(private val context: Context) {
     private val alias = "parkinson_tracker_records"
     private var data: JSONObject = read()
     companion object {
+        @Volatile private var sharedStore:EntryStore?=null
+        @Synchronized fun shared(context:Context):EntryStore = sharedStore ?: EntryStore(context.applicationContext).also{sharedStore=it}
+
         val fields = linkedMapOf("medication_name" to "Medication name", "dose" to "Dose as reported", "strength" to "Strength", "dose_amount" to "Amount taken",
             "time" to "Date and time", "frequency" to "Frequency as reported",
             "symptoms" to "Symptoms", "severity" to "Severity as reported", "notes" to "Notes")

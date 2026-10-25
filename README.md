@@ -54,3 +54,24 @@ Validation includes pure ledger/FHIR/window tests and native Robolectric graphic
 at phone/unfolded dimensions. Sample graph fixtures are illustrative and are never
 seeded into installed application data. The existing release workflow retains the
 original application ID and persistent signing configuration.
+
+## Rush registration and native authorization — Android 0.22
+
+Rush's public SMART configuration and FHIR R4 capability statement were verified on
+October 25, 2026. The app now contains a gated read-only connection using AppAuth,
+external-browser authorization, PKCE S256, state validation and separate release /
+preview redirect schemes. Client registration is not complete and no real patient
+connection has been tested. See `docs/epic-rush-registration.md` for the prepared
+registration fields and `docs/privacy-disclosure-draft.md` for owner review.
+
+`RUSH_EPIC_CLIENT_ID` supplies the public production client ID at build time. CI
+reads it from the same-named GitHub repository variable. An empty value keeps the
+Connect button disabled. No client secret belongs in the app. The native flow does
+not request offline access or persist access/refresh tokens. Only after Rush consent
+and a complete, same-patient import can the user add candidates to the review inbox.
+
+FHIR bearer requests are pinned to Rush's HTTPS FHIR R4 path, do not follow HTTP
+redirects, and reject cross-origin pagination/detail references. Patient context is
+validated on every medication request; query-only pagination preserves the resource
+path. The main and authorization Activities share one encrypted ledger instance so
+the foreground import cannot be overwritten by an older MainActivity snapshot.

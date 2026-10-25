@@ -45,7 +45,7 @@ class MainActivity : Activity() {
     private val endpoint = "https://parkinson-voice-api.hareskhan.workers.dev/session"
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        try { records = EntryStore(this) } catch (_: Exception) {
+        try { records = EntryStore.shared(this) } catch (_: Exception) {
             android.app.AlertDialog.Builder(this).setTitle("Could not open your records").setMessage("Your saved file has been left untouched. Close the app and retry; do not uninstall.").setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).show(); return
         }
         try { savedToken = readAccessToken() } catch (_: Exception) {}
@@ -102,7 +102,7 @@ class MainActivity : Activity() {
         form.addView(Button(this).apply { text="Save access token"; setOnClickListener { try { val value=field.text.toString().trim(); require(value.isNotBlank()); saveAccessToken(value); savedToken=value; field.text.clear(); Toast.makeText(this@MainActivity,"Access token saved",Toast.LENGTH_SHORT).show() } catch(_:Exception) { ui.error("Could not save the access token.") } } })
         form.addView(Button(this).apply { text="Remove saved token"; setOnClickListener { android.app.AlertDialog.Builder(this@MainActivity).setTitle("Remove voice token?").setPositiveButton("Remove") { _,_-> tokenFile.delete(); savedToken=null; stopConversation() }.setNegativeButton("Keep",null).show() } })
         form.addView(Button(this).apply{text="Reminders";setOnClickListener{DailyUi(this@MainActivity,records,{ui.render()}).reminders()}})
-        form.addView(TextView(this).apply { text="Version 0.21 · Android. Records remain encrypted on this phone. Voice uses the AI service. Optional alerts are configured under Home → Reminders. Alarm volume and Android permissions affect alerts." })
+        form.addView(TextView(this).apply { text="Version 0.22 · Android. Records remain encrypted on this phone. Voice uses the AI service. Optional alerts are configured under Home → Reminders. Alarm volume and Android permissions affect alerts." })
         android.app.AlertDialog.Builder(this).setTitle("Settings").setView(form).setPositiveButton("Done",null).show()
     }
     private fun beginVoice(purpose: String) { ui.screen="Assistant"; if(connecting && purpose.isNotBlank()) stopConversation(); voicePurpose=purpose; ui.render(); prepareAndConnect() }

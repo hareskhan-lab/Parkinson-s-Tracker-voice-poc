@@ -14,8 +14,15 @@ class MedicalImportUi(private val a:Activity,private val store:EntryStore,privat
     private fun action(s:String,fn:()->Unit)=Button(a).apply{text=s;isAllCaps=false;minHeight=(56*a.resources.displayMetrics.density).toInt();setOnClickListener{fn()}}
     fun render(body:LinearLayout){
         body.addView(label("MyChart medications",25f))
-        body.addView(label("Direct MyChart sign-in is not available in this test build. You can import a supported medication export below. Your MyChart password is never entered in this app."))
-        body.addView(label("For now, import a FHIR R4 JSON medication export if your provider offers one. PDF, screenshots and C-CDA XML are not supported by this reader. Import creates a review inbox and does not change your saved medications or reminders."))
+        body.addView(label("Provider: Rush University Medical Center",20f))
+        val ready=BuildConfig.RUSH_CLIENT_ID.isNotBlank()
+        body.addView(label(if(ready)"Sign in on Rush’s website to approve read-only access to your medication list. Review every imported medication before saving it."
+            else "Rush connection prepared · app registration still needs to be completed before sign-in is available."))
+        body.addView(action("Connect to Rush MyChart"){
+            a.startActivity(Intent(a,RushConnectActivity::class.java))
+        }.apply{isEnabled=ready;alpha=if(ready)1f else .5f})
+        body.addView(label("Your Rush password stays in your browser. This connection does not request background access; reconnect when you want a new import. Imported medications stay on this phone. If you save them as medication profiles, those profiles can be included in context sent to the voice AI when you use it.",15f))
+        body.addView(label("Or import a FHIR R4 JSON medication export. PDF, screenshots and C-CDA XML are not supported. File imports also go to the review inbox first.",15f))
         body.addView(action("Import medication file"){
             try{a.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES,arrayOf("application/json","application/fhir+json","text/plain")),PICK_FILE)}
             catch(_:Exception){error("A file picker is not available on this device.")}

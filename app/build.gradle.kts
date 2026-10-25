@@ -7,10 +7,14 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.hareskhan.parkinsonvoicepoc"
+        manifestPlaceholders["appAuthRedirectScheme"] = "com.hareskhan.parkinsonvoicepoc"
+        val rushClientId = System.getenv("RUSH_EPIC_CLIENT_ID").orEmpty().trim()
+        require(rushClientId.isEmpty() || Regex("[A-Za-z0-9-]{1,128}").matches(rushClientId)) { "Invalid Rush Epic client ID." }
+        buildConfigField("String", "RUSH_CLIENT_ID", "\"$rushClientId\"")
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.21"
+        versionCode = 22
+        versionName = "0.22"
     }
     signingConfigs {
         getByName("debug") {
@@ -30,6 +34,7 @@ android {
     buildTypes {
         getByName("debug") {
             applicationIdSuffix = ".preview"
+            manifestPlaceholders["appAuthRedirectScheme"] = "com.hareskhan.parkinsonvoicepoc.preview"
             versionNameSuffix = "-preview"
             resValue("string", "app_name", "Parkinson’s Preview")
         }
@@ -39,6 +44,7 @@ android {
             signingConfig = signingConfigs.getByName("persistent")
         }
     }
+    buildFeatures { buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -52,6 +58,7 @@ android {
 
 dependencies {
     implementation("io.github.webrtc-sdk:android:150.7871.01")
+    implementation("net.openid:appauth:0.11.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("org.json:json:20240303")
