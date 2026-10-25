@@ -25,6 +25,8 @@
             <intent-filter><action android:name="android.intent.action.VIEW_PERMISSION_USAGE"/><category android:name="android.intent.category.HEALTH_PERMISSIONS"/></intent-filter>
         </activity-alias>
         <activity android:name=".RushConnectActivity" android:exported="false" android:launchMode="singleTop"/>
+        <activity android:name=".FeelingCheckInActivity" android:exported="false" android:launchMode="singleTop" android:theme="@style/CheckInTheme"/>
+        <receiver android:name=".CheckInReceiver" android:exported="false"/>
         <activity android:name=".SnoozeActivity" android:exported="false"/>
         <receiver android:name=".ReminderReceiver" android:exported="false">
             <intent-filter>
@@ -37,6 +39,7 @@
         </receiver>
     </application>
 </manifest>
+
 
 
 

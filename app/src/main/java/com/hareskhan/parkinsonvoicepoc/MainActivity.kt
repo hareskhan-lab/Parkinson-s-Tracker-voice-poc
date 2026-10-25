@@ -39,6 +39,9 @@ class MainActivity : Activity() {
     private var connectionAttempt = 0
     private var connecting = false
     private var autoGreetingPending = true
+    private val checkInHandler=android.os.Handler(android.os.Looper.getMainLooper())
+    private val checkInTick=object:Runnable{override fun run(){if(!isFinishing){HourlyCheckIns.deliver(this@MainActivity);checkInHandler.postDelayed(this,30000)}}}
+    fun canPromptCheckIn()= !connecting && hasWindowFocus()
     private var savedToken: String? = null
     private val tokenFile by lazy { AtomicFile(File(noBackupFilesDir, "voice-access-token.enc")) }
     private val keyAlias = "parkinson_voice_access_token"
@@ -80,7 +83,8 @@ class MainActivity : Activity() {
         }
         if(requestCode==MedicalImportUi.PICK_FILE && resultCode==RESULT_OK && data?.data!=null && ::records.isInitialized){MedicalImportUi(this,records,{ui.render()}).readFile(data.data!!)}
     }
-    override fun onResume(){super.onResume();if(::ui.isInitialized){ReminderEngine.rebuild(this);ui.render()}}
+    override fun onResume(){super.onResume();if(::ui.isInitialized){ReminderEngine.rebuild(this);ui.render();HourlyCheckIns.foreground=java.lang.ref.WeakReference(this);HourlyCheckIns.rebuild(this);checkInHandler.removeCallbacks(checkInTick);checkInHandler.post(checkInTick)}}
+    override fun onPause(){checkInHandler.removeCallbacks(checkInTick);if(HourlyCheckIns.foreground.get()===this)HourlyCheckIns.foreground.clear();super.onPause()}
     override fun onNewIntent(incoming:android.content.Intent){
         super.onNewIntent(incoming);setIntent(incoming)
         if(::ui.isInitialized&&incoming.hasExtra("reminder_type")){stopConversation();ui.openReminder(incoming.getStringExtra("reminder_profile").orEmpty(),incoming.getStringExtra("reminder_scheduled").orEmpty(),incoming.getStringExtra("reminder_type").orEmpty())}
@@ -214,6 +218,7 @@ class MainActivity : Activity() {
     }
 
 }
+
 
 
 

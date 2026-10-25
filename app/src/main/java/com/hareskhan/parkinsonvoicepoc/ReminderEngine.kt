@@ -97,11 +97,11 @@ object ReminderEngine {
         c.getSystemService(NotificationManager::class.java).cancel(key,1)
     }
     fun receive(c:Context,i:Intent){
-        if(i.action in listOf(Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_TIME_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_MY_PACKAGE_REPLACED,AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)){rebuild(c);return}
+        if(i.action in listOf(Intent.ACTION_BOOT_COMPLETED,Intent.ACTION_TIME_CHANGED,Intent.ACTION_TIMEZONE_CHANGED,Intent.ACTION_MY_PACKAGE_REPLACED,AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED)){rebuild(c);HourlyCheckIns.rebuild(c,true);return}
         val key=i.getStringExtra("key")?:return
         val nm=c.getSystemService(NotificationManager::class.java)
         if(i.action=="dismiss"){nm.cancel(key,1);return}
-        if(key=="refresh"){rebuild(c);return}
+        if(key=="refresh"){rebuild(c);HourlyCheckIns.rebuild(c,true);return}
         if(key=="test"){
             if(i.action=="snooze"){nm.cancel(key,1);if(exact(c))schedule(c,key,System.currentTimeMillis()+600000)}else test(c)
             return
@@ -117,4 +117,5 @@ object ReminderEngine {
     }
 }
 class ReminderReceiver:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){try{ReminderEngine.receive(c,i)}catch(_:Exception){android.util.Log.e("TrackerReminders","Could not rebuild reminders; open tracker to review permissions.")}}}
+
 

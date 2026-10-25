@@ -40,11 +40,12 @@ object ReminderPlan {
         for(p in profiles){
             val id=p.getString("id");val name=p.getString("medication_name");val mode=p.optString("meal_reminders","off")
             val before=p.optInt("meal_before_minutes",180).coerceIn(30,360);val after=p.optInt("meal_after_minutes",60).coerceIn(30,360)
-            for(day in -1L..2L)for(time in if(daily(p))MedicationLogic.plannedTimes(p.optString("schedule"))else emptyList()){
-                val local=now.toLocalDate().plusDays(day).atTime(time);val scheduled=local.toString();val at=local.atZone(zone).toInstant().toEpochMilli()
-                val taken=entries.any{it.optString("kind")=="medication"&&it.optString("profile_id")==id&&it.optString("scheduled_for")==scheduled}
-                if(!taken && p.optBoolean("dose_reminders"))result.add(ReminderEvent("dose:$id:$scheduled",at,"dose",id,scheduled,"Dose reminder",name+" · Scheduled for "+time.format(DateTimeFormatter.ofPattern("h:mm a"))+". Open Log dose to review your medication setup."))
-                if(!taken && mode in listOf("before","both"))result.add(ReminderEvent("before:$id:$scheduled",at-before*60000L,"meal",id,scheduled,"Meal reminder","Your meal reminder for $name, $before minutes before the planned dose."))
+            val slots=if(daily(p))EffectiveSchedule.slots(p,entries,now.toLocalDate().minusDays(1),now.toLocalDate().plusDays(2),zone,now.toInstant().toEpochMilli())else emptyList()
+            for(slot in slots){
+                val scheduled=slot.scheduled;val at=slot.at;val taken=slot.actual!=null
+                val time=Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern("MMM d, h:mm a"))
+                if(!taken && p.optBoolean("dose_reminders"))result.add(ReminderEvent("dose:$id:$scheduled",at,"dose",id,scheduled,"$name · $time","Dose reminder for $name at $time. Log the actual taken time. Original planned slot: $scheduled."))
+                if(!taken && mode in listOf("before","both"))result.add(ReminderEvent("before:$id:$scheduled",at-before*60000L,"meal",id,scheduled,"Meal reminder","Your meal reminder for $name, $before minutes before the dose reminder at $time."))
             }
             if(mode in listOf("after","both"))for(e in entries.filter{it.optString("kind")=="medication"&&it.optString("profile_id")==id}){
                 val actual=DailyLogic.actualTime(e,zone)?:continue
@@ -54,7 +55,8 @@ object ReminderPlan {
             }
         }
         // Never describe a reminder as a safe eating window. Flag nearby doses of any saved medicine.
-        val doses=profiles.flatMap{p->(-1L..3L).flatMap{d->MedicationLogic.plannedTimes(p.optString("schedule")).map{t->now.toLocalDate().plusDays(d).atTime(t).atZone(zone).toInstant().toEpochMilli()}}}
+        val doses=profiles.flatMap{p->EffectiveSchedule.slots(p,entries,now.toLocalDate().minusDays(1),now.toLocalDate().plusDays(3),zone,now.toInstant().toEpochMilli()).map{it.actual?.let{e->DailyLogic.actualTime(e,zone)}?:it.at}}
         return result.map{e->if(e.type=="meal"&&doses.any{kotlin.math.abs(it-e.at)<2*3600000L})e.copy(text=e.text+" Another planned dose is nearby. Check your food instructions; this is not a confirmed eating window.")else e}.sortedBy{it.at}
     }
 }
+

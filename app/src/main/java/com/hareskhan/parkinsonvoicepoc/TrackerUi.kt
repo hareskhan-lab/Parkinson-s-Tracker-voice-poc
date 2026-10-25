@@ -105,6 +105,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         body.addView(label(if(latest==null)"Your next check-in starts here"else "Last feeling ${RhythmLogic.signed(latest.getInt("score"))} · ${DailyLogic.time(latest.getLong("at_ms"))}",16f,muted))
         body.addView(action(if(profiles.isEmpty())"Set up medication"else"Log a dose",true){if(profiles.isEmpty()){screen="Medications";render();catalog()}else chooseDose()})
         gap(16)
+        row("Check in now","One tap to record how you feel"){HourlyCheckIns.open(a)}
         row("My daily rhythm","Rotate, zoom and explore dose intervals"){open("My daily rhythm")}
         row("Medications",if(next==null)"${profiles.size} saved medications"else "Next unconfirmed · ${next.optString("planned_time")} · ${next.optString("medication_name")}"){open("Medications")}
         row("Activity","Walking, exercise and physical therapy"){open("Activity")}
@@ -126,7 +127,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     private fun medications(){
         body.addView(label("Set up once. Log with a word.",23f,bold=true));gap(8)
         body.addView(label("Your confirmed strength, amount and schedule are remembered for future doses.",16f,muted))
-        for(p in store.medications())row(p.optString("medication_name"),p.optString("strength")+" · "+p.optString("dose_amount")+"\n"+p.optString("frequency")){
+        for(p in store.medications())row(p.optString("medication_name")+" · "+p.optString("schedule").ifBlank{"No planned times"},p.optString("strength")+" · "+p.optString("dose_amount")+"\n"+p.optString("frequency")){
             AlertDialog.Builder(a).setTitle(p.optString("medication_name")).setItems(arrayOf("Log a dose","Review or change setup")){_,i->if(i==0)quickDose(p)else openProfile(JSONObject().put("profile_id",p.getString("id")))}.show()
         }
         body.addView(action("Add medication",true){catalog()});body.addView(action("Set up by voice"){talk("set up a medication profile once, including strength, amount taken and frequency")})
@@ -171,7 +172,8 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         for(e in store.entries())row(if(e.optString("kind")=="medication")e.optString("medication_name")else"Symptoms",EntryDraft.summary(e)+(if(e.optString("scheduled_for").isBlank())""else"\nPlanned: "+e.optString("scheduled_for"))){editHistory(e)}
     }
     private fun editHistory(e:JSONObject){val form=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(16))}
-        for(k in if(e.optString("kind")=="medication")listOf("medication_name","dose","time","notes")else listOf("symptoms","severity","time","notes")){form.addView(label(EntryStore.fields[k].orEmpty(),13f,muted));val f=input("",e.optString(k));f.addTextChangedListener(watch{e.put(k,f.text.toString());if(k=="time")e.remove("taken_at_ms")});form.addView(f)}
+        if(e.optString("kind")=="medication")DateTimeControls.add(a,form,"Dose",DailyLogic.actualTime(e)?:System.currentTimeMillis()){ms->e.put("taken_at_ms",ms).put("time",java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z")))}
+        for(k in if(e.optString("kind")=="medication")listOf("medication_name","dose","notes")else listOf("symptoms","severity","time","notes")){form.addView(label(EntryStore.fields[k].orEmpty(),13f,muted));val f=input("",e.optString(k));f.addTextChangedListener(watch{e.put(k,f.text.toString());if(k=="time")e.remove("taken_at_ms")});form.addView(f)}
         val d=AlertDialog.Builder(a).setTitle("Review saved entry").setView(ScrollView(a).apply{addView(form)}).setPositiveButton("Save changes",null).setNegativeButton("Cancel",null).create()
         d.setOnShowListener{d.getButton(-1).setOnClickListener{try{store.save(e);d.dismiss();render()}catch(ex:Exception){error(ex.message)}}};d.show()
     }
@@ -198,17 +200,19 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         val linked=d.optString("profile_id").isNotBlank()
         if(!setup&&d.optString("kind")=="medication"&&linked){gap(14);body.addView(label(d.optString("medication_name"),24f,bold=true));body.addView(label(d.optString("strength"),16f,muted))}
         if(!setup)body.addView(action("Use current time"){d.put("time",ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z"))).put("taken_at_ms",System.currentTimeMillis());store.updateDraft(d);render()})
-        if(d.optString("kind")=="medication")body.addView(action("Choose taken date and time"){
-            DailyUi(a,store,{render()}).pickTime(DailyLogic.actualTime(d)?:System.currentTimeMillis()){ms->
+        if(d.optString("kind")=="medication"){
+            if(DailyLogic.actualTime(d)==null)body.addView(label("Taken time: "+d.optString("time").ifBlank{"Choose a time or use current time"},15f,muted))
+            DateTimeControls.add(a,body,"Dose",DailyLogic.actualTime(d)?:System.currentTimeMillis()){ms->
                 d.put("taken_at_ms",ms).put("time",java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z")));store.updateDraft(d);render()
             }
-        })
+        }
         val keys=if(setup)MedicationLogic.profileFields.keys.toList()else if(d.optString("kind")=="symptom")listOf("symptoms","time","severity","notes")else if(linked)listOf("dose_amount","time","notes")else listOf("medication_name","dose","time","notes")
-        for(k in keys){gap(12);body.addView(label(fieldName(k),13f,muted));val f=input(if(k=="schedule")"08:00, 14:00, 20:00 (optional)"else"Not provided",d.optString(k)).apply{contentDescription=fieldName(k)}
+        for(k in keys.filterNot{it=="time" && d.optString("kind")=="medication"}){gap(12);body.addView(label(fieldName(k),13f,muted));val f=input(if(k=="schedule")"08:00, 14:00, 20:00 (optional)"else"Not provided",d.optString(k)).apply{contentDescription=fieldName(k)}
             f.addTextChangedListener(watch{d.put(k,f.text.toString().take(2000));if(k=="time")d.remove("taken_at_ms");if(k=="dose_amount")d.put("dose",d.optString("dose_amount")+" • "+d.optString("strength"));try{store.updateDraft(d)}catch(_:Exception){status.text="Draft changes could not be kept"};ready()});body.addView(f)}
         if(setup){gap(12);body.addView(label("Strength is the amount in one capsule/tablet. Amount each time is how many you take. Planned times are optional; reminder notifications are not enabled.",13f,muted))}
         body.addView(saveButton);body.addView(action("Discard this draft"){AlertDialog.Builder(a).setTitle("Discard this draft?").setMessage("Saved history and other unfinished drafts will be kept.").setPositiveButton("Discard"){_,_->store.discardDraft();render()}.setNegativeButton("Keep",null).show()})
     }
     fun error(message:String?){AlertDialog.Builder(a).setTitle("Please review").setMessage(message?:"The action could not be completed. Your records are kept.").setPositiveButton("OK",null).show()}
 }
+
 

@@ -30,6 +30,8 @@ class RhythmGraph(
     private var mode=0;private var pending:Int?=null;private var at=0L;private var abandoned=false;private var multi=false
     private var viewScale=1f;private var dx=0f;private var dy=0f
     private val hits=mutableListOf<Triple<PointF,Long,JSONObject>>()
+    private val doseLabels=mutableListOf<Triple<RectF,Long,JSONObject>>()
+    private val axisLabels=mutableListOf<RectF>()
     private val ticker=object:Runnable{override fun run(){invalidate();postDelayed(this,30000)}}
     private val scaleGesture=ScaleGestureDetector(context,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
         override fun onScaleBegin(detector:ScaleGestureDetector):Boolean{multi=true;abandoned=true;pending=null;return true}
@@ -58,10 +60,10 @@ class RhythmGraph(
         if(score>=0){a=Color.rgb(245,191,89);b=teal;f=(score/100).toFloat()}else{a=Color.rgb(245,191,89);b=Color.rgb(244,99,104);f=(-score/100).toFloat()}
         return Color.rgb((Color.red(a)+(Color.red(b)-Color.red(a))*f).toInt(),(Color.green(a)+(Color.green(b)-Color.green(a))*f).toInt(),(Color.blue(a)+(Color.blue(b)-Color.blue(a))*f).toInt())
     }
-    private fun text(c:Canvas,s:String,x:Float,y:Float,color:Int=Color.rgb(204,212,216),size:Float=19f){
+    private fun text(c:Canvas,s:String,x:Float,y:Float,color:Int=Color.rgb(204,212,216),size:Float=19f,bold:Boolean=false){
         paint.shader=null;paint.pathEffect=null;paint.style=Paint.Style.FILL;paint.color=color
         paint.textSize=max(size,12*resources.displayMetrics.scaledDensity/viewScale)
-        paint.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);c.drawText(s,x,y,paint)
+        paint.typeface=Typeface.create("sans-serif-medium",if(bold)Typeface.BOLD else Typeface.NORMAL);c.drawText(s,x,y,paint)
     }
     private fun polygon(c:Canvas,pts:List<P>,color:Int){
         val path=Path();pts.forEachIndexed{i,p->if(i==0)path.moveTo(p.x,p.y)else path.lineTo(p.x,p.y)};path.close()
@@ -127,6 +129,7 @@ class RhythmGraph(
             sphere(c,p,5.2f,color(e.getDouble("score")))
         }
         wall(c,true)
+        val occupied=mutableListOf<RectF>()
         // Label the longest missing interval to explain the dots without crowding the lap.
         connections.filter{it.isGap}.maxByOrNull{it.duration}?.let{gap->
             val p=point(gap.time(.5),gap.score(.5));val label="No check-ins"
@@ -134,18 +137,38 @@ class RhythmGraph(
             paint.typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
             val w=paint.measureText(label);val x=(p.x-w/2).coerceIn(88f,max(88f,590f-w));val y=(p.y-12).coerceIn(64f,409f)
             val fm=paint.fontMetrics;paint.style=Paint.Style.FILL;paint.shader=null;paint.pathEffect=null;paint.color=Color.argb(230,21,23,25)
-            c.drawRoundRect(RectF(x-6,y+fm.ascent-4,x+w+6,y+fm.descent+4),5f,5f,paint)
+            val gapBox=RectF(x-6,y+fm.ascent-4,x+w+6,y+fm.descent+4);occupied.add(gapBox);c.drawRoundRect(gapBox,5f,5f,paint)
             text(c,label,x,y,Color.rgb(174,191,200),14f)
         }
-        hits.clear()
-        doses.sortedBy{it.first}.forEachIndexed{i,(ms,e)->if(ms in window.start..window.end){
+        hits.clear();doseLabels.clear();axisLabels.clear()
+        fun axisLabel(label:String,ms:Long,bold:Boolean=false,size:Float=11f):RectF{
+            val p=point(ms);var vx=p.x-320f;var vy=(p.y-249f)*2.2f
+            val len=hypot(vx,vy).coerceAtLeast(1f);vx/=len;vy/=len
+            paint.textSize=max(size,12*resources.displayMetrics.scaledDensity/viewScale)
+            paint.typeface=Typeface.create("sans-serif-medium",if(bold)Typeface.BOLD else Typeface.NORMAL)
+            val w=paint.measureText(label);var box=RectF();var x=0f;var y=0f
+            for(step in 0..16){val extra=14+step*11;x=(p.x+vx*extra-w/2).coerceIn(86f,max(86f,593f-w));y=(p.y+vy*extra+5).coerceIn(65f,415f)
+                box=RectF(x-3,y-paint.textSize,x+w+3,y+5)
+                if(occupied.none{RectF.intersects(it,box)})break
+            }
+            occupied.add(box)
+            paint.style=Paint.Style.FILL;paint.shader=null;paint.pathEffect=null;paint.color=Color.argb(210,21,23,25);c.drawRoundRect(box,3f,3f,paint)
+            text(c,label,x,y,if(bold)plum else Color.rgb(204,212,216),size,bold)
+            axisLabels.add(box);return box
+        }
+        val visibleDoses=doses.filter{window.contains(it.first)}.sortedBy{it.first}
+        visibleDoses.forEachIndexed{i,(ms,e)->
             val p=point(ms);hits.add(Triple(PointF(p.x,p.y),ms,e));sphere(c,p,9f,plum)
             paint.color=Color.WHITE;paint.strokeWidth=2.5f;c.drawLine(p.x-3,p.y+3,p.x+3,p.y-3,paint)
-            if(doses.size<=8)text(c,"D${i+1}",p.x-10,p.y+30,plum,16f)
-        }}
-        for(i in 0..if(window==bounds)3 else 4){
-            val ms=window.start+window.duration*i/4;val p=point(ms)
-            text(c,clock(ms),p.x-24,p.y+if(p.depth>=0)50 else -14,size=16f)
+            val name=e.optString("medication_name");val shortName=if(name.length>24)name.take(23)+"…"else name
+            val labelBox=axisLabel(RhythmAxis.doseLabel(shortName,ms),ms,true,12f)
+            doseLabels.add(Triple(labelBox,ms,e))
+        }
+        for(ms in RhythmAxis.hours(window)){
+            val p=point(ms);val tick=point(ms,-4.0)
+            paint.color=Color.argb(165,204,212,216);paint.strokeWidth=1f;c.drawLine(p.x,p.y,tick.x,tick.y,paint)
+            // Exact dose times already have a bold medication/time label; don't duplicate that tick label.
+            if(visibleDoses.none{it.first/60000==ms/60000})axisLabel(clock(ms),ms)
         }
         for(s in listOf(100,0,-100))text(c,RhythmLogic.signed(s),10f,254f-s*1.06f,size=21f)
         if(recording && day==LocalDate.now() && window.contains(System.currentTimeMillis())){
@@ -186,6 +209,9 @@ class RhythmGraph(
                 if(multi || abandoned){pending=null;invalidate();return true}
                 if(mode==0){
                     val x=(e.x-dx)/viewScale;val y=(e.y-dy)/viewScale
+                    val labelHit=doseLabels.firstOrNull{it.first.contains(x,y)}
+                    if(labelHit!=null){dose(labelHit.third,labelHit.second);return true}
+                    if(axisLabels.any{it.contains(x,y)})return true
                     val hit=hits.minByOrNull{hypot((it.first.x-x).toDouble(),(it.first.y-y).toDouble())}
                     if(hit!=null && hypot((hit.first.x-x).toDouble(),(hit.first.y-y).toDouble())<max(28f,24*resources.displayMetrics.density/viewScale)){dose(hit.third,hit.second);return true}
                     if(canRecord() && y in 60f..425f)pending=scoreAtTouch(e.y)

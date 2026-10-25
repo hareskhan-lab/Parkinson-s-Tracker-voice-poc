@@ -79,7 +79,7 @@ class EntryStore(private val context: Context) {
     }
     @Synchronized fun removeImportedMedication(id:String){write(copy().put("medication_inbox",JSONArray(medicationInbox().filter{it.getString("import_id")!=id})))}
     @Synchronized fun rhythmEntries(): List<JSONObject> = RhythmLogic.rows(data)
-    @Synchronized fun saveRhythm(entry: JSONObject) { write(RhythmLogic.save(data, entry)) }
+    @Synchronized fun saveRhythm(entry: JSONObject) { write(RhythmLogic.save(data, entry)); HourlyCheckIns.recorded(context) }
     @Synchronized fun removeRhythm(id: String) { write(RhythmLogic.remove(data, id)) }
     @Synchronized fun name(): String = data.optString("name")
     @Synchronized fun conversation(): List<String> {
@@ -119,10 +119,10 @@ class EntryStore(private val context: Context) {
         val rows=JSONArray(dailyLogs().filter{it.optString("id")!=checked.getString("id")}+checked)
         write(copy().put("life_logs",rows))
     }
-    @Synchronized fun reminderOptions(id:String,dose:Boolean,meal:String,before:Int=180,after:Int=60) {
+    @Synchronized fun reminderOptions(id:String,dose:Boolean,meal:String,before:Int=180,after:Int=60,shiftLate:Boolean=false) {
         require(meal in listOf("off","before","after","both"))
         val rows=medications();val p=rows.find{it.getString("id")==id} ?: throw IllegalArgumentException("Medication not found.")
-        p.put("dose_reminders",dose).put("meal_reminders",meal).put("meal_before_minutes",before).put("meal_after_minutes",after)
+        p.put("dose_reminders",dose).put("meal_reminders",meal).put("meal_before_minutes",before).put("meal_after_minutes",after).put("shift_late_doses",shiftLate)
         write(copy().put("medications",JSONArray(rows)))
         ReminderEngine.rebuild(context)
     }
@@ -162,5 +162,6 @@ class EntryStore(private val context: Context) {
         discardDraft()
     }
 }
+
 
 

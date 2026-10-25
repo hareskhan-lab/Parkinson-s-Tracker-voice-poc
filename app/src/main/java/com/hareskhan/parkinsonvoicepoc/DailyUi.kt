@@ -56,9 +56,9 @@ class DailyUi(private val a:Activity,private val store:EntryStore,private val re
         val d=AlertDialog.Builder(a).setTitle(e.getString("label")).setView(ScrollView(a).apply{addView(body)}).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create()
         fun render(){
             body.removeAllViews()
-            body.addView(button((if(e.getString("kind")=="meal")"Meal time"else"Start")+": "+DailyLogic.time(e.getLong("start_ms"))){pickTime(e.getLong("start_ms")){e.put("start_ms",it);render()}})
+            DateTimeControls.add(a,body,if(e.getString("kind")=="meal")"Meal"else"Start",e.getLong("start_ms")){e.put("start_ms",it)}
             if(e.getString("kind")!="meal"){
-                body.addView(button("End: "+if(e.has("end_ms"))DailyLogic.time(e.getLong("end_ms"))else"In progress"){pickTime(e.optLong("end_ms",System.currentTimeMillis())){e.put("end_ms",it);render()}})
+                if(e.has("end_ms"))DateTimeControls.add(a,body,"End",e.getLong("end_ms")){e.put("end_ms",it)} else body.addView(button("End time: in progress"){pickTime(System.currentTimeMillis()){e.put("end_ms",it);render()}})
                 if(!e.has("end_ms"))body.addView(button("Finish now"){e.put("end_ms",System.currentTimeMillis());render()})
             }else{
                 body.addView(text("Food categories (optional)",20f))
@@ -72,13 +72,8 @@ class DailyUi(private val a:Activity,private val store:EntryStore,private val re
         }
         d.setOnShowListener{d.getButton(-1).setOnClickListener{try{store.saveDaily(e);d.dismiss();redraw()}catch(ex:Exception){error(ex)}}};render();d.show()
     }
-    fun pickTime(ms:Long,chosen:(Long)->Unit){
-        val date=Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
-        val picker=DatePickerDialog(a,{_,y,m,d->val clock=TimePicker(a,null,0,R.style.TapTimePicker).apply{setIs24HourView(false);hour=date.hour;minute=date.minute}
-            AlertDialog.Builder(a).setTitle("Choose time").setView(clock).setPositiveButton("Use time"){_,_->chosen(LocalDate.of(y,m+1,d).atTime(clock.hour,clock.minute).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())}.setNegativeButton("Cancel",null).show()
-        },date.year,date.monthValue-1,date.dayOfMonth)
-        picker.datePicker.maxDate=System.currentTimeMillis();picker.show()
-    }
+    fun pickTime(ms:Long,chosen:(Long)->Unit)=DateTimeControls.pickTime(a,ms,chosen)
+    fun pickDate(ms:Long,chosen:(Long)->Unit)=DateTimeControls.pickDate(a,ms,chosen)
     fun reminders(){
         val body=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(20,12,20,12)}
         val d=AlertDialog.Builder(a).setTitle("Reminders").setView(ScrollView(a).apply{addView(body)}).setPositiveButton("Done",null).create()
@@ -95,6 +90,8 @@ class DailyUi(private val a:Activity,private val store:EntryStore,private val re
             d.dismiss()
         })
         body.addView(button("Alarm sound and vibration settings"){ReminderEngine.channel(a);a.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE,a.packageName).putExtra(Settings.EXTRA_CHANNEL_ID,ReminderEngine.CHANNEL))})
+        body.addView(button("Hourly feeling check-ins"){HourlyCheckIns.settings(a)})
+        body.addView(button("Check in now"){HourlyCheckIns.open(a)})
         body.addView(button("Test alert now"){if(ReminderEngine.allowed(a))ReminderEngine.test(a)else AlertDialog.Builder(a).setMessage("Allow notifications first.").setPositiveButton("OK",null).show()})
         body.addView(button("Test alert in 1 minute"){try{ReminderEngine.testLater(a);Toast.makeText(a,"Test scheduled. Lock the screen to check delivery.",Toast.LENGTH_LONG).show()}catch(ex:Exception){error(ex)}})
         for(p in store.medications())body.addView(button(p.optString("medication_name")+"\nDose alerts: "+(if(p.optBoolean("dose_reminders"))"on"else"off")+" · Meals: "+p.optString("meal_reminders","off")){d.dismiss();medicationReminder(p)})
@@ -102,17 +99,20 @@ class DailyUi(private val a:Activity,private val store:EntryStore,private val re
         d.show()
     }
     private fun medicationReminder(p:JSONObject){
-        var dose=p.optBoolean("dose_reminders");var meal=p.optString("meal_reminders","off");var before=p.optInt("meal_before_minutes",180);var after=p.optInt("meal_after_minutes",60)
+        var shift=p.optBoolean("shift_late_doses",false);var dose=p.optBoolean("dose_reminders");var meal=p.optString("meal_reminders","off");var before=p.optInt("meal_before_minutes",180);var after=p.optInt("meal_after_minutes",60)
         val b=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(20,12,20,12)}
         val d=AlertDialog.Builder(a).setTitle(p.optString("medication_name")).setView(ScrollView(a).apply{addView(b)}).setPositiveButton("Save",null).setNegativeButton("Cancel",null).create()
         fun render(){b.removeAllViews();b.addView(text("Match food timing to your own medication instructions. Meal reminders are optional and are not a confirmed safe eating window. After-taken reminders need an exact taken date and time."))
             if(p.optString("schedule").isBlank() || !ReminderPlan.daily(p))b.addView(text("Scheduled dose and before-meal alerts need fixed times with a daily frequency. After-taken meal reminders can be used without fixed times."))
             b.addView(button("Dose alerts: "+if(dose)"ON"else"OFF"){dose=!dose;render()})
+            b.addView(button("Timing: "+if(shift)"shift later reminders after a late dose"else"fixed clock times"){shift=!shift;render()})
+            b.addView(text("Shift mode keeps the gaps between your planned times, moves later reminders when a linked dose is late, and adjusts before-dose meal alerts. It never advances an alert before its original time. Use only for a schedule that permits this timing. Planned slots remain unchanged."))
             val modes=listOf("off" to "Off","before" to "Before scheduled dose","after" to "After recorded taken dose","both" to "Both")
             for((key,title)in modes)b.addView(button((if(meal==key)"✓ "else"")+"Meal reminders: "+title){meal=key;render()})
             b.addView(button("Before scheduled dose: $before minutes"){val options=listOf(30,60,90,120,180,240,300,360);AlertDialog.Builder(a).setTitle("Minutes before scheduled dose").setItems(options.map{"$it minutes"}.toTypedArray()){_,i->before=options[i];render()}.show()})
             b.addView(button("After actual taken time: $after minutes"){val options=listOf(30,60,90,120,180,240,300,360);AlertDialog.Builder(a).setTitle("Minutes after actual taken time").setItems(options.map{"$it minutes"}.toTypedArray()){_,i->after=options[i];render()}.show()})
-        };d.setOnShowListener{d.getButton(-1).setOnClickListener{try{require(!(dose||meal in listOf("before","both")) || (ReminderPlan.daily(p)&&p.optString("schedule").isNotBlank())){"Set fixed times with a daily frequency first, or choose only after-taken meal reminders."};store.reminderOptions(p.getString("id"),dose,meal,before,after);d.dismiss();redraw()}catch(ex:Exception){error(ex)}}};render();d.show()
+        };d.setOnShowListener{d.getButton(-1).setOnClickListener{try{require(!(dose||meal in listOf("before","both")) || (ReminderPlan.daily(p)&&p.optString("schedule").isNotBlank())){"Set fixed times with a daily frequency first, or choose only after-taken meal reminders."};store.reminderOptions(p.getString("id"),dose,meal,before,after,shift);d.dismiss();redraw()}catch(ex:Exception){error(ex)}}};render();d.show()
     }
 }
+
 

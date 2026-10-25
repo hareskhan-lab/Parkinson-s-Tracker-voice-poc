@@ -67,7 +67,7 @@ class RhythmUi(private val a: Activity, private val store: EntryStore) {
                     Toast.makeText(a, "Saved ${RhythmLogic.signed(score)} · ${clock(at)}", Toast.LENGTH_SHORT).show()
                 } catch (e: Exception) { failure(e) }
             }, dose = { e, at ->
-                AlertDialog.Builder(a).setTitle(e.optString("medication_name"))
+                AlertDialog.Builder(a).setTitle(RhythmAxis.doseLabel(e.optString("medication_name"),at))
                     .setMessage("Taken ${DailyLogic.time(at)}\n${e.optString("dose")}\nRecorded actual time")
                     .setPositiveButton("Done", null).show()
             })
@@ -118,10 +118,7 @@ class RhythmUi(private val a: Activity, private val store: EntryStore) {
             descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         body.addView(label("Correct your recorded feeling")); body.addView(picker)
-        val time = action(DailyLogic.time(entry.getLong("at_ms"))) {}
-        time.setOnClickListener { DailyUi(a, store, {}).pickTime(entry.getLong("at_ms")) {
-            entry.put("at_ms", it); time.text = DailyLogic.time(it)
-        } }; body.addView(time)
+        DateTimeControls.add(a,body,"Check-in",entry.getLong("at_ms")){entry.put("at_ms",it)}
         val dialog = AlertDialog.Builder(a).setTitle("Correct entry").setView(body)
             .setPositiveButton("Save", null).setNegativeButton("Cancel", null).setNeutralButton("Delete", null).create()
         dialog.setOnShowListener {

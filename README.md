@@ -94,3 +94,28 @@ without colored fill or synthetic report points. The longest visible gap is labe
 “No check-ins”; the chart legend distinguishes these intervals from solid report
 connections. Rotation and zoom use the same cylinder projection for both styles.
 The display does not close the day loop, extend past the last report or modify records.
+
+## Feeling check-ins, clock controls and reminder timing — Android 0.25
+
+Hourly feeling check-ins default to 08:00–22:00 local waking hours and can be
+changed or disabled under Reminders → Hourly feeling check-ins. Foreground prompts
+open the tap scale; background notifications open it on tap. Every saved check-in
+is timestamped in the existing encrypted feeling ledger. Skips, quiet hours and
+missed prompts never create a score. Android notification/alarms access and Do Not
+Disturb affect delivery. Home also has Check in now.
+
+Dose, meal and daily-log date/time controls are separate: time opens an analog
+clock and retains the date; date opens a calendar and retains the time. The rhythm
+axis marks each elapsed hour of the selected day/window (including DST days).
+Actual dose checkpoints display medication names and exact times in bold.
+
+Reminder timing is a per-medication option under Reminders → medication → Timing.
+Existing medications retain fixed-clock behavior until Shift later reminders is
+selected and saved. This mode preserves the original planned slot IDs and spacing,
+shifts outstanding dose/before-meal notifications later when a linked dose is late,
+and reanchors after each actual dose or correction. It never advances a reminder
+before its original time, adds a dose, or changes the stored prescription times.
+After-taken meal offsets continue to use the actual dose timestamp. Unknown times
+and unlinked/unscheduled doses cannot be guessed into schedule anchors. Choose
+this mode only for a regimen that permits interval-based timing. Verify the
+settings and actual notification behavior on the physical phone.

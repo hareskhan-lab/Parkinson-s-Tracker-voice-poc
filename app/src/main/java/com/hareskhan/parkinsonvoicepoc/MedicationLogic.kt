@@ -14,7 +14,7 @@ object MedicationLogic {
             .put("kind", "medication_setup").put("created_at", System.currentTimeMillis())
         val identityChanged=previous!=null && ((args.optString("catalog_id").isNotBlank() && args.optString("catalog_id")!=previous.optString("catalog_id")) ||
             (args.has("medication_name") && !args.optString("medication_name").equals(previous.optString("medication_name"),true)))
-        if(identityChanged)for(key in listOf("dose_reminders","meal_reminders","meal_before_minutes","meal_after_minutes"))next.remove(key)
+        if(identityChanged)for(key in listOf("dose_reminders","meal_reminders","meal_before_minutes","meal_after_minutes","shift_late_doses"))next.remove(key)
         val catalogId = args.optString("catalog_id")
         if (catalogId.isNotBlank()) {
             val item = MedicationCatalog.get(catalogId) ?: throw IllegalArgumentException("Choose a medication from the catalog or use a custom name.")
@@ -71,15 +71,17 @@ object MedicationLogic {
         return next
     }
     fun occurrences(profiles: List<JSONObject>, entries: List<JSONObject>, day: LocalDate): List<JSONObject> = profiles.flatMap { p ->
-        plannedTimes(p.optString("schedule")).map { time ->
-            val scheduled = day.toString() + "T" + time.toString()
-            val actual = entries.find { it.optString("profile_id") == p.optString("id") && it.optString("scheduled_for") == scheduled }
-            JSONObject().put("profile_id", p.getString("id")).put("medication_name", p.getString("medication_name"))
-                .put("scheduled_for", scheduled).put("planned_time", time.toString())
-                .put("actual_time", actual?.optString("time") ?: JSONObject.NULL)
-                .put("status", if (actual == null) "unconfirmed" else "taken")
+        EffectiveSchedule.slots(p,entries,day,day).map { slot ->
+            val actual=slot.actual
+            JSONObject().put("profile_id",p.getString("id")).put("medication_name",p.getString("medication_name"))
+                .put("scheduled_for",slot.scheduled).put("effective_at",slot.at)
+                .put("planned_time",java.time.Instant.ofEpochMilli(slot.at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().toString())
+                .put("original_planned_time",java.time.LocalDateTime.parse(slot.scheduled).toLocalTime().toString())
+                .put("actual_time",actual?.let{e->e.optString("time").ifBlank{DailyLogic.actualTime(e)?.let{DailyLogic.time(it)}?:"Taken time not specified"}} ?: JSONObject.NULL)
+                .put("status",if(actual==null)"unconfirmed"else"taken")
         }
-    }.sortedBy { it.getString("scheduled_for") }
+    }.sortedBy { it.getLong("effective_at") }
+
 }
 
 /** Immutable ledger transforms keep legacy records and parked drafts intact during upgrades. */
@@ -122,3 +124,4 @@ object RecordLedger {
         return next
     }
 }
+
