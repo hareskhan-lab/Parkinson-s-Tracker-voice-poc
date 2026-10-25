@@ -53,7 +53,7 @@ class MainActivity : Activity() {
         }
         try { savedToken = readAccessToken() } catch (_: Exception) {}
         autoGreetingPending = state?.getBoolean("autoGreetingPending", true) ?: true
-        ui = TrackerUi(this, records, { purpose -> beginVoice(purpose) }, { stopConversation(); ui.render() }, { connecting }, { settings() }, { entry -> saveReviewed(entry) })
+        ui = TrackerUi(this, records, { purpose -> beginVoice(purpose) }, { stopConversation(); ui.render() }, { connecting }, { settings() }, { entry -> saveReviewed(entry) }, { beginVoice("",true) })
         if(state!=null)ui.restoreState(state)
         status = ui.status
         nativeVoice = NativeVoiceSession(applicationContext,
@@ -122,17 +122,17 @@ class MainActivity : Activity() {
         form.addView(TextView(this).apply { text="Version ${BuildConfig.VERSION_NAME} · Android. Records remain encrypted on this phone. Voice uses the AI service. Optional alerts are configured under Home → Reminders. Alarm volume and Android permissions affect alerts." })
         android.app.AlertDialog.Builder(this).setTitle("Settings").setView(ScrollView(this).apply{addView(form)}).setPositiveButton("Done",null).show()
     }
-    private fun beginVoice(purpose: String) { ui.screen="Assistant"; if(connecting && purpose.isNotBlank()) stopConversation(); voicePurpose=purpose; ui.render(); prepareAndConnect() }
+    private fun beginVoice(purpose: String,stayHome:Boolean=false) { if(!stayHome)ui.screen="Assistant"; if(connecting && purpose.isNotBlank()) stopConversation(); voicePurpose=purpose; ui.render(); prepareAndConnect() }
     private fun prepareAndConnect() {
         autoGreetingPending=false
         if(savedToken.isNullOrBlank()) { status.text="Open Settings to connect voice"; settings(); return }
         if(connecting) return
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),1); return }
-        connecting=true; connect()
+        connecting=true; ui.updateAssistantControls(); connect()
     }
     override fun onRequestPermissionsResult(requestCode:Int, permissions:Array<out String>, grantResults:IntArray) { super.onRequestPermissionsResult(requestCode,permissions,grantResults); if(requestCode==1 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) prepareAndConnect();if(requestCode==22&&::ui.isInitialized){ReminderEngine.rebuild(this);ui.render()} }
     override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("autoGreetingPending",autoGreetingPending); if(::ui.isInitialized)ui.saveState(outState); super.onSaveInstanceState(outState) }
-    private fun stopConversation() { autoGreetingPending=false; ++connectionAttempt; connecting=false; if(::nativeVoice.isInitialized) nativeVoice.stop(); status.text="Conversation stopped" }
+    private fun stopConversation() { autoGreetingPending=false; ++connectionAttempt; connecting=false; if(::nativeVoice.isInitialized) nativeVoice.stop(); status.text="Conversation stopped"; if(::ui.isInitialized)ui.updateAssistantControls() }
     override fun onStop() { if(::nativeVoice.isInitialized) stopConversation(); super.onStop() }
     override fun onDestroy() { ++connectionAttempt; if(::nativeVoice.isInitialized) nativeVoice.dispose(); super.onDestroy() }
     private fun connect() {
@@ -171,6 +171,7 @@ class MainActivity : Activity() {
                     if (attempt == connectionAttempt && !isDestroyed) {
                         connecting = false
                         status.text = e.message ?: "Connection failed"
+                        ui.updateAssistantControls()
                     }
                 }
             }

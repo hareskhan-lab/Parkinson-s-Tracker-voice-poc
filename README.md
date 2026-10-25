@@ -119,3 +119,15 @@ After-taken meal offsets continue to use the actual dose timestamp. Unknown time
 and unlinked/unscheduled doses cannot be guessed into schedule anchors. Choose
 this mode only for a regimen that permits interval-based timing. Verify the
 settings and actual notification behavior on the physical phone.
+
+## Home assistant controls and split graph film — Android 0.26
+
+Home now has large labeled Start assistant / Stop assistant icon controls above
+the daily rhythm chart. Starting there keeps Home visible; controls reflect the
+existing voice session and guard duplicate starts/stops. Existing voice settings,
+credentials and session cancellation are retained. The cylinder's upper wall
+(0 to +100) has a very transparent light-green film and its lower wall (0 to −100)
+has a very transparent light-red film. A neutral floor glow keeps the red region
+from being tinted teal. Reports, timestamps, trace colors and missing-data dots
+retain their meaning. Five launcher-icon concepts were previewed separately;
+no launcher-icon replacement is included pending the user's selection.

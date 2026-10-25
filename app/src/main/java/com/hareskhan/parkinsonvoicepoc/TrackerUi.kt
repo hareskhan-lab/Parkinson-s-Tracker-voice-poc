@@ -19,7 +19,8 @@ import java.time.format.DateTimeFormatter
 
 class TrackerUi(private val a: Activity, private val store: EntryStore,
     private val talk: (String)->Unit, private val stop: ()->Unit, private val active: ()->Boolean,
-    private val settings: ()->Unit, private val save: (JSONObject)->Unit) {
+    private val settings: ()->Unit, private val save: (JSONObject)->Unit,
+    private val homeTalk: ()->Unit = { talk("") }) {
     var screen="Home"
     private val bg=Color.rgb(21,23,25)
     private val panel=Color.rgb(34,37,41)
@@ -30,6 +31,8 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     private lateinit var body:LinearLayout
     private val rhythm=RhythmUi(a,store)
     private var setupWizard:MedicationSetupWizard?=null
+    private var startAssistant:Button?=null
+    private var stopAssistant:Button?=null
     private var transcript:TextView?=null
     private var transcriptScroll:ScrollView?=null
     init { a.window.statusBarColor=bg; a.window.navigationBarColor=bg; a.window.decorView.systemUiVisibility=0; render() }
@@ -54,7 +57,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         row.isFocusable=true;row.contentDescription="$title. $subtitle";row.setOnClickListener{fn()};body.addView(row);rule()
     }
     fun render(){
-        transcript=null;transcriptScroll=null
+        transcript=null;transcriptScroll=null;startAssistant=null;stopAssistant=null
         val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(bg)}
         root.setOnApplyWindowInsetsListener{v,i->v.setPadding(i.systemWindowInsetLeft,i.systemWindowInsetTop,i.systemWindowInsetRight,i.systemWindowInsetBottom);i}
         val header=LinearLayout(a).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(24),dp(16),dp(20),dp(12))}
@@ -92,7 +95,27 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     }
     fun goHome(){screen="Home";render()}
     private fun open(target:String){screen=target;render()}
+    fun updateAssistantControls(){
+        val running=active()
+        startAssistant?.apply{isEnabled=!running;alpha=if(running).35f else 1f}
+        stopAssistant?.apply{isEnabled=running;alpha=if(running)1f else .35f}
+    }
+    private fun assistantControls(){
+        val controls=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;setPadding(0,0,0,dp(12))}
+        fun button(start:Boolean)=Button(a).apply{
+            text=if(start)"Start assistant"else"Stop assistant";isAllCaps=false;textSize=15f;setTextColor(white)
+            contentDescription=text;minimumHeight=dp(88);background=shape(panel);gravity=Gravity.CENTER
+            setPadding(dp(8),dp(10),dp(8),dp(10));compoundDrawablePadding=dp(6)
+            setCompoundDrawablesWithIntrinsicBounds(null,AssistantControlIcon(start,dp(32)),null,null)
+            setOnClickListener{if(start){if(!active())homeTalk()}else if(active())stop();updateAssistantControls()}
+        }
+        startAssistant=button(true);stopAssistant=button(false)
+        controls.addView(startAssistant,LinearLayout.LayoutParams(0,-2,1f).apply{marginEnd=dp(6)})
+        controls.addView(stopAssistant,LinearLayout.LayoutParams(0,-2,1f).apply{marginStart=dp(6)})
+        body.addView(controls);updateAssistantControls()
+    }
     private fun home(){
+        assistantControls()
         val profiles=store.medications();val entries=store.entries();val feelings=store.rhythmEntries()
         val day=LocalDate.now();val plans=MedicationLogic.occurrences(profiles,entries,day)
         val next=plans.firstOrNull{it.optString("status")!="taken"}

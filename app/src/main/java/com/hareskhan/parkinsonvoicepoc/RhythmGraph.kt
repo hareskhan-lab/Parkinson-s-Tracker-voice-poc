@@ -70,13 +70,18 @@ class RhythmGraph(
         paint.style=Paint.Style.FILL;paint.shader=null;paint.color=color;c.drawPath(path,paint)
     }
     private fun wall(c:Canvas,front:Boolean){
-        // Small surface panels give the transparent wall a soft highlight and proper depth ordering.
-        (0 until 96).map{i->
+        // Two translucent films meet precisely at neutral; trace colors stay independent.
+        data class Panel(val points:List<P>,val depth:Double,val upper:Boolean)
+        val panels=(0 until 96).flatMap{i->
             val t=i/96.0;val t2=(i+1)/96.0
-            listOf(project(t,100.0),project(t2,100.0),project(t2,-100.0),project(t,-100.0))
-        }.filter{(it.sumOf{p->p.depth.toDouble()}/4>=0)==front}.sortedBy{it.sumOf{p->p.depth.toDouble()}}.forEach{pts->
-            val intensity=if(front)15 else 9
-            polygon(c,pts,Color.argb(intensity,145,218,211))
+            val depth=(project(t,0.0).depth+project(t2,0.0).depth)/2.0
+            listOf(Panel(listOf(project(t,100.0),project(t2,100.0),project(t2,0.0),project(t,0.0)),depth,true),
+                Panel(listOf(project(t,0.0),project(t2,0.0),project(t2,-100.0),project(t,-100.0)),depth,false))
+        }
+        panels.filter{(it.depth>=0)==front}.sortedBy{it.depth}.forEach{panel->
+            val alpha=if(front)18 else 10
+            val tint=if(panel.upper)Color.argb(alpha,172,236,189)else Color.argb(alpha,246,177,183)
+            polygon(c,panel.points,tint)
         }
         for(s in listOf(100,0,-100)){
             val path=Path();var begun=false
@@ -95,10 +100,10 @@ class RhythmGraph(
         super.onDraw(c);c.drawColor(bg)
         viewScale=min(width/600f,height/480f);dx=(width-600*viewScale)/2;dy=(height-480*viewScale)/2
         c.save();c.translate(dx,dy);c.scale(viewScale,viewScale)
-        paint.shader=RadialGradient(320f,360f,255f,intArrayOf(Color.argb(40,12,128,123),Color.TRANSPARENT),null,Shader.TileMode.CLAMP)
+        paint.shader=RadialGradient(320f,360f,255f,intArrayOf(Color.argb(20,70,70,75),Color.TRANSPARENT),null,Shader.TileMode.CLAMP)
         c.drawOval(70f,290f,570f,450f,paint);paint.shader=null
         wall(c,false)
-        polygon(c,(0..96).map{project(it/96.0,0.0)},Color.argb(12,179,234,214))
+        polygon(c,(0..96).map{project(it/96.0,0.0)},Color.argb(8,210,218,218))
         val ref=Path();for(i in 0..160){val p=project(i/160.0,-20.0);if(i==0)ref.moveTo(p.x,p.y)else ref.lineTo(p.x,p.y)}
         paint.style=Paint.Style.STROKE;paint.strokeWidth=1.4f;paint.pathEffect=DashPathEffect(floatArrayOf(5f,7f),0f);paint.color=Color.argb(150,199,130,218);c.drawPath(ref,paint);paint.pathEffect=null;paint.style=Paint.Style.FILL
         val visible=entries.filter{window.contains(it.getLong("at_ms"))}.sortedBy{it.getLong("at_ms")}

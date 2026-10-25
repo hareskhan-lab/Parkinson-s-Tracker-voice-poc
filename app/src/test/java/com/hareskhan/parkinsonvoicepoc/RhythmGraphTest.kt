@@ -31,11 +31,39 @@ class RhythmGraphTest{
         render(RhythmGraph(a,day,entries,emptyList(),initialYaw=1.1,save={_,_->writes++}),"cylinder-dotted-gaps-unfolded",1800,1400)
         assertEquals(0,writes);assertEquals(before,entries.map{it.toString()})
     }
-    private fun render(view:View,name:String,width:Int=1080,height:Int=880){
+    @Test fun transparentGreenAndRedFilmsRenderWithoutAddingReports(){
+        val a=Robolectric.buildActivity(Activity::class.java).setup().get();val day=LocalDate.now().minusDays(1);var saves=0
+        val bitmap=render(RhythmGraph(a,day,emptyList(),emptyList(),save={_,_->saves++}),"cylinder-split-film-phone")
+        fun colored(top:Int,bottom:Int,green:Boolean):Int{var count=0
+            for(y in top until bottom)for(x in 300 until 800){val c=bitmap.getPixel(x,y);val r=android.graphics.Color.red(c);val g=android.graphics.Color.green(c);val b=android.graphics.Color.blue(c)
+                if(r<100 && g<100 && b<100 && (if(green)g>r+2 && g>b else r>g+2 && r>b))count++
+            };return count
+        }
+        assertTrue("Upper green film is missing",colored(220,440,true)>2000)
+        assertTrue("Lower red film is missing",colored(540,750,false)>2000)
+        render(RhythmGraph(a,day,emptyList(),emptyList(),initialYaw=1.2,save={_,_->saves++}),"cylinder-split-film-unfolded",1800,1400)
+        assertEquals(0,saves)
+    }
+    @Test fun homeAssistantControlsStartStopAndGuardDuplicateTaps(){
+        val a=Robolectric.buildActivity(Activity::class.java).setup().get();var running=false;var starts=0;var stops=0
+        val ui=TrackerUi(a,EntryStore(a),{starts++;running=true},{stops++;running=false},{running},{},{},homeTalk={starts++;running=true})
+        fun all(v:View):List<View> = listOf(v)+(if(v is ViewGroup)(0 until v.childCount).flatMap{all(v.getChildAt(it))}else emptyList())
+        fun button(title:String)=all(a.window.decorView).filterIsInstance<android.widget.Button>().single{it.text.toString()==title}
+        assertTrue(button("Start assistant").isEnabled);assertFalse(button("Stop assistant").isEnabled)
+        button("Start assistant").performClick();button("Start assistant").performClick()
+        assertEquals(1,starts);assertTrue(running);assertEquals("Home",ui.screen)
+        assertFalse(button("Start assistant").isEnabled);assertTrue(button("Stop assistant").isEnabled)
+        render(a.window.decorView,"home-assistant-running",1080,2400)
+        button("Stop assistant").performClick();button("Stop assistant").performClick()
+        assertEquals(1,stops);assertFalse(running);assertTrue(button("Start assistant").isEnabled)
+        render(a.window.decorView,"home-assistant-stopped",1080,2400)
+    }
+    private fun render(view:View,name:String,width:Int=1080,height:Int=880):Bitmap{
         view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY));view.layout(0,0,width,height)
         val bitmap=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);view.draw(Canvas(bitmap))
         val dir=File("build/testscreenshots").apply{mkdirs()}
         File(dir,"$name.png").outputStream().use{bitmap.compress(Bitmap.CompressFormat.PNG,100,it)}
+        return bitmap
     }
     private fun event(view:View,action:Int,x:Float,y:Float,time:Long=100){val e=MotionEvent.obtain(100,time,action,x,y,0);view.onTouchEvent(e);e.recycle()}
     @Test fun rotationCancellationAndPastDaysNeverSave(){
