@@ -25,13 +25,20 @@ class DailyUi(private val a:Activity,private val store:EntryStore,private val re
     }
     private fun error(e:Exception){AlertDialog.Builder(a).setTitle("Please review").setMessage(e.message).setPositiveButton("OK",null).show()}
     private fun save(e:JSONObject){try{store.saveDaily(e);redraw()}catch(ex:Exception){error(ex)}}
-    fun render(body:LinearLayout){
-        body.addView(text("Activity, sleep & meals",25f));body.addView(text("Tap to start, finish, or record earlier times. Records stay encrypted on this phone."))
-        body.addView(button("Start activity"){chooseActivity()});body.addView(button("Going to sleep"){chooseSleep()});body.addView(button("Log a meal"){meal()})
-        body.addView(button("Record earlier activity or sleep"){AlertDialog.Builder(a).setTitle("What would you like to record?").setItems(arrayOf("Activity","Sleep / nap")){_,i->val e=JSONObject().put("kind",if(i==0)"activity"else"sleep").put("label",if(i==0)"Workout"else"Sleep").put("start_ms",System.currentTimeMillis()).put("end_ms",System.currentTimeMillis());edit(e)}.show()})
+    fun render(body:LinearLayout, kind:String?=null){
+        body.addView(text(when(kind){"activity"->"Activity";"meal"->"Meals";"sleep"->"Sleep";else->"Activity, sleep & meals"},25f))
+        body.addView(text("Tap to start, finish, or record earlier times. Records stay encrypted on this phone."))
+        if(kind==null || kind=="activity") body.addView(button("Start activity"){chooseActivity()})
+        if(kind==null || kind=="sleep") body.addView(button("Going to sleep"){chooseSleep()})
+        if(kind==null || kind=="meal") body.addView(button("Log a meal"){meal()})
+        if(kind!="meal")body.addView(button("Record earlier entry"){
+            fun earlier(k:String){edit(JSONObject().put("kind",k).put("label",if(k=="activity")"Workout"else"Sleep").put("start_ms",System.currentTimeMillis()).put("end_ms",System.currentTimeMillis()))}
+            if(kind!=null)earlier(kind)else AlertDialog.Builder(a).setTitle("What would you like to record?").setItems(arrayOf("Activity","Sleep / nap")){_,i->earlier(if(i==0)"activity"else"sleep")}.show()
+        })
+        val visible=store.dailyLogs().filter{kind==null || it.optString("kind")==kind}
         body.addView(text("Your records",22f))
-        if(store.dailyLogs().isEmpty())body.addView(text("No activity, sleep or meals recorded yet."))
-        for(e in store.dailyLogs()){
+        if(visible.isEmpty())body.addView(text("No records in this section yet."))
+        for(e in visible){
             body.addView(button(e.getString("label")+"\n"+DailyLogic.summary(e)){edit(e)})
             if(e.optString("kind")!="meal"&&!e.has("end_ms"))body.addView(button(if(e.getString("kind")=="sleep")"Woke up · finish ${e.getString("label")}"else"Finish ${e.getString("label")}"){save(JSONObject(e.toString()).put("end_ms",System.currentTimeMillis()))})
         }
@@ -108,3 +115,4 @@ class DailyUi(private val a:Activity,private val store:EntryStore,private val re
         };d.setOnShowListener{d.getButton(-1).setOnClickListener{try{require(!(dose||meal in listOf("before","both")) || (ReminderPlan.daily(p)&&p.optString("schedule").isNotBlank())){"Set fixed times with a daily frequency first, or choose only after-taken meal reminders."};store.reminderOptions(p.getString("id"),dose,meal,before,after);d.dismiss();redraw()}catch(ex:Exception){error(ex)}}};render();d.show()
     }
 }
+

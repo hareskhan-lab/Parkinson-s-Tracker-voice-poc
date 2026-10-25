@@ -21,6 +21,9 @@ class EntryStore(private val context: Context) {
     private val alias = "parkinson_tracker_records"
     private var data: JSONObject = read()
     companion object {
+        @Volatile private var sharedStore:EntryStore?=null
+        @Synchronized fun shared(context:Context):EntryStore = sharedStore ?: EntryStore(context.applicationContext).also{sharedStore=it}
+
         val fields = linkedMapOf("medication_name" to "Medication name", "dose" to "Dose as reported", "strength" to "Strength", "dose_amount" to "Amount taken",
             "time" to "Date and time", "frequency" to "Frequency as reported",
             "symptoms" to "Symptoms", "severity" to "Severity as reported", "notes" to "Notes")
@@ -56,6 +59,28 @@ class EntryStore(private val context: Context) {
         } catch (e: Exception) { file.failWrite(output); throw e }
     }
     private fun copy() = JSONObject(data.toString())
+    @Synchronized fun transferSnapshot(): JSONObject = PreviewMerge.snapshot(data)
+    @Synchronized fun mergePreview(incoming: JSONObject): PreviewMerge.Result {
+        val result = PreviewMerge.merge(data, incoming)
+        write(result.data)
+        ReminderEngine.rebuild(context)
+        return result
+    }
+    @Synchronized fun healthRecords():List<JSONObject> = HealthLedger.rows(data)
+    @Synchronized fun replaceHealth(kind:String,start:Long,end:Long,rows:List<JSONObject>){write(HealthLedger.replace(data,kind,start,end,rows))}
+    @Synchronized fun clearHealth(){write(copy().put("health_imports",JSONArray()))}
+    @Synchronized fun medicationInbox():List<JSONObject>{val rows=data.optJSONArray("medication_inbox")?:JSONArray();return (0 until rows.length()).map{JSONObject(rows.getJSONObject(it).toString())}}
+    @Synchronized fun importMedications(rows:List<JSONObject>){val current=medicationInbox();val ids=rows.map{it.getString("import_id")}.toSet();write(copy().put("medication_inbox",JSONArray(current.filter{it.getString("import_id") !in ids}+rows)))}
+    @Synchronized fun saveImportedMedication(profile:JSONObject,importId:String){
+        require(medicationInbox().any{it.getString("import_id")==importId}){"This import item is no longer available."}
+        val next=RecordLedger.save(data,profile)
+        next.put("medication_inbox",JSONArray(medicationInbox().filter{it.getString("import_id")!=importId}))
+        write(next);ReminderEngine.rebuild(context)
+    }
+    @Synchronized fun removeImportedMedication(id:String){write(copy().put("medication_inbox",JSONArray(medicationInbox().filter{it.getString("import_id")!=id})))}
+    @Synchronized fun rhythmEntries(): List<JSONObject> = RhythmLogic.rows(data)
+    @Synchronized fun saveRhythm(entry: JSONObject) { write(RhythmLogic.save(data, entry)) }
+    @Synchronized fun removeRhythm(id: String) { write(RhythmLogic.remove(data, id)) }
     @Synchronized fun name(): String = data.optString("name")
     @Synchronized fun conversation(): List<String> {
         val rows = data.optJSONArray("conversation") ?: JSONArray()
@@ -137,3 +162,5 @@ class EntryStore(private val context: Context) {
         discardDraft()
     }
 }
+
+

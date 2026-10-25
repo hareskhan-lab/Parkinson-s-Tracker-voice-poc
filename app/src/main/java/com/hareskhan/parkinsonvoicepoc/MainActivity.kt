@@ -45,12 +45,13 @@ class MainActivity : Activity() {
     private val endpoint = "https://parkinson-voice-api.hareskhan.workers.dev/session"
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        try { records = EntryStore(this) } catch (_: Exception) {
+        try { records = EntryStore.shared(this) } catch (_: Exception) {
             android.app.AlertDialog.Builder(this).setTitle("Could not open your records").setMessage("Your saved file has been left untouched. Close the app and retry; do not uninstall.").setPositiveButton("Close") { _, _ -> finish() }.setCancelable(false).show(); return
         }
         try { savedToken = readAccessToken() } catch (_: Exception) {}
         autoGreetingPending = state?.getBoolean("autoGreetingPending", true) ?: true
         ui = TrackerUi(this, records, { purpose -> beginVoice(purpose) }, { stopConversation(); ui.render() }, { connecting }, { settings() }, { entry -> saveReviewed(entry) })
+        if(state!=null)ui.restoreState(state)
         status = ui.status
         nativeVoice = NativeVoiceSession(applicationContext,
             onStatus = { message -> runOnUiThread { if (!isDestroyed) status.text = message } },
@@ -60,6 +61,24 @@ class MainActivity : Activity() {
         if(intent.hasExtra("reminder_type")){autoGreetingPending=false;ui.openReminder(intent.getStringExtra("reminder_profile").orEmpty(),intent.getStringExtra("reminder_scheduled").orEmpty(),intent.getStringExtra("reminder_type").orEmpty())}
         ReminderEngine.rebuild(this)
         if (autoGreetingPending && !savedToken.isNullOrBlank() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) prepareAndConnect()
+    }
+    @Deprecated("Legacy back navigation for this Activity")
+    override fun onBackPressed(){if(::ui.isInitialized && ui.screen!="Home")ui.goHome()else super.onBackPressed()}
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:android.content.Intent?){
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==PreviewTransfer.REQUEST && resultCode==RESULT_OK && ::records.isInitialized){
+            try {
+                val incoming=PreviewMerge.parse(data?.getStringExtra(PreviewTransfer.PAYLOAD) ?: throw IllegalArgumentException("No records returned."))
+                android.app.AlertDialog.Builder(this).setTitle("Add Preview records?").setMessage("Existing Tracker records will be kept. Copied medication reminders will be off until reviewed.")
+                    .setPositiveButton("Add records") { _,_->
+                        try {
+                            val result=records.mergePreview(incoming);ui.render()
+                            android.app.AlertDialog.Builder(this).setTitle("Copy complete").setMessage("Added ${result.added} saved records; kept ${result.existing} existing records. Check your history and medications. Review unfinished drafts in Preview before uninstalling it. Until then, turn off Preview’s reminders to avoid duplicate alerts.").setPositiveButton("OK",null).show()
+                        } catch(_:Exception){ui.error("Could not save the transfer. Keep Preview installed; its records are unchanged.")}
+                    }.setNegativeButton("Cancel",null).show()
+            } catch(_:Exception){ui.error("Could not read the Preview transfer. Nothing was removed; keep both apps installed.")}
+        }
+        if(requestCode==MedicalImportUi.PICK_FILE && resultCode==RESULT_OK && data?.data!=null && ::records.isInitialized){MedicalImportUi(this,records,{ui.render()}).readFile(data.data!!)}
     }
     override fun onResume(){super.onResume();if(::ui.isInitialized){ReminderEngine.rebuild(this);ui.render()}}
     override fun onNewIntent(incoming:android.content.Intent){
@@ -95,8 +114,9 @@ class MainActivity : Activity() {
         form.addView(Button(this).apply { text="Save access token"; setOnClickListener { try { val value=field.text.toString().trim(); require(value.isNotBlank()); saveAccessToken(value); savedToken=value; field.text.clear(); Toast.makeText(this@MainActivity,"Access token saved",Toast.LENGTH_SHORT).show() } catch(_:Exception) { ui.error("Could not save the access token.") } } })
         form.addView(Button(this).apply { text="Remove saved token"; setOnClickListener { android.app.AlertDialog.Builder(this@MainActivity).setTitle("Remove voice token?").setPositiveButton("Remove") { _,_-> tokenFile.delete(); savedToken=null; stopConversation() }.setNegativeButton("Keep",null).show() } })
         form.addView(Button(this).apply{text="Reminders";setOnClickListener{DailyUi(this@MainActivity,records,{ui.render()}).reminders()}})
-        form.addView(TextView(this).apply { text="Version 0.19 · Android. Records remain encrypted on this phone. Voice uses the AI service. Optional alerts are configured under Home → Reminders. Alarm volume and Android permissions affect alerts." })
-        android.app.AlertDialog.Builder(this).setTitle("Settings").setView(form).setPositiveButton("Done",null).show()
+        if(packageName==PreviewTransfer.TRACKER && PreviewTransfer.trusted(this,PreviewTransfer.PREVIEW))form.addView(Button(this).apply{text="Copy saved records from Preview";setOnClickListener{PreviewTransfer.start(this@MainActivity)}})
+        form.addView(TextView(this).apply { text="Version ${BuildConfig.VERSION_NAME} · Android. Records remain encrypted on this phone. Voice uses the AI service. Optional alerts are configured under Home → Reminders. Alarm volume and Android permissions affect alerts." })
+        android.app.AlertDialog.Builder(this).setTitle("Settings").setView(ScrollView(this).apply{addView(form)}).setPositiveButton("Done",null).show()
     }
     private fun beginVoice(purpose: String) { ui.screen="Assistant"; if(connecting && purpose.isNotBlank()) stopConversation(); voicePurpose=purpose; ui.render(); prepareAndConnect() }
     private fun prepareAndConnect() {
@@ -107,7 +127,7 @@ class MainActivity : Activity() {
         connecting=true; connect()
     }
     override fun onRequestPermissionsResult(requestCode:Int, permissions:Array<out String>, grantResults:IntArray) { super.onRequestPermissionsResult(requestCode,permissions,grantResults); if(requestCode==1 && grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) prepareAndConnect();if(requestCode==22&&::ui.isInitialized){ReminderEngine.rebuild(this);ui.render()} }
-    override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("autoGreetingPending",autoGreetingPending); super.onSaveInstanceState(outState) }
+    override fun onSaveInstanceState(outState: Bundle) { outState.putBoolean("autoGreetingPending",autoGreetingPending); if(::ui.isInitialized)ui.saveState(outState); super.onSaveInstanceState(outState) }
     private fun stopConversation() { autoGreetingPending=false; ++connectionAttempt; connecting=false; if(::nativeVoice.isInitialized) nativeVoice.stop(); status.text="Conversation stopped" }
     override fun onStop() { if(::nativeVoice.isInitialized) stopConversation(); super.onStop() }
     override fun onDestroy() { ++connectionAttempt; if(::nativeVoice.isInitialized) nativeVoice.dispose(); super.onDestroy() }
@@ -194,4 +214,6 @@ class MainActivity : Activity() {
     }
 
 }
+
+
 
