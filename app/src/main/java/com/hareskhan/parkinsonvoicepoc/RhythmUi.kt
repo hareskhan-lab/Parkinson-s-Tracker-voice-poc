@@ -119,7 +119,7 @@ private class RhythmView(
     private val teal = Color.rgb(0, 125, 121)
     private val amber = Color.rgb(191, 113, 30)
     private val plum = Color.rgb(126, 68, 131)
-    private var rotation = Math.PI / 2 - angle(System.currentTimeMillis())
+    private var lapRotation = Math.PI / 2 - angle(System.currentTimeMillis())
     private var downX = 0f; private var downY = 0f; private var startRotation = 0.0
     private var mode = 0 // 0 pending tap, 1 rotate, 2 record
     private var pending: Int? = null
@@ -135,7 +135,7 @@ private class RhythmView(
     override fun onDetachedFromWindow() { removeCallbacks(ticker); super.onDetachedFromWindow() }
     private fun angle(at: Long) = RhythmLogic.fraction(at, day) * Math.PI * 2 - Math.PI / 2
     private fun point(at: Long, score: Int = 0): PointF {
-        val t = angle(at) + rotation
+        val t = angle(at) + lapRotation
         return PointF(320f + 225f * cos(t).toFloat(), 250f + 72f * sin(t).toFloat() - score * 1.14f)
     }
     private fun ellipse(c: Canvas, score: Int, color: Int, dashed: Boolean = false) {
@@ -153,6 +153,8 @@ private class RhythmView(
         c.drawColor(Color.rgb(252, 248, 240))
         text(c, "HOW I FEEL", 20f, 30f, size = 17f)
         ellipse(c, 100, Color.rgb(218, 232, 223)); ellipse(c, -100, Color.rgb(238, 222, 204))
+        paint.color = Color.argb(24, 0, 125, 121)
+        c.drawOval(95f, 178f, 545f, 322f, paint)
         ellipse(c, 0, Color.rgb(150, 163, 161)); ellipse(c, -20, plum, true)
         paint.color = Color.rgb(157, 164, 163); paint.strokeWidth = 1f
         c.drawLine(70f, 105f, 70f, 365f, paint)
@@ -170,8 +172,15 @@ private class RhythmView(
             paint.color = Color.rgb(193, 201, 192); paint.strokeWidth = 1f
             c.drawLine(p.x, p.y, base.x, base.y, paint)
             val last = previous
-            if (last != null && at - last.getLong("at_ms") in 1..5400000L) {
+            if (last != null && at - last.getLong("at_ms") in 1L..5400000L) {
                 val before = point(last.getLong("at_ms"), last.getInt("score"))
+                val lastBase = point(last.getLong("at_ms"))
+                val curtain = Path().apply {
+                    moveTo(before.x, before.y); lineTo(p.x, p.y)
+                    lineTo(base.x, base.y); lineTo(lastBase.x, lastBase.y); close()
+                }
+                paint.color = if (s >= 0) Color.argb(36, 0, 125, 121) else Color.argb(36, 191, 113, 30)
+                c.drawPath(curtain, paint)
                 paint.color = if (s >= 0) teal else amber; paint.strokeWidth = 3f
                 paint.pathEffect = DashPathEffect(floatArrayOf(4f, 5f), 0f)
                 c.drawLine(before.x, before.y, p.x, p.y, paint); paint.pathEffect = null
@@ -204,7 +213,7 @@ private class RhythmView(
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                downX = e.x; downY = e.y; startRotation = rotation; mode = 0; pending = null
+                downX = e.x; downY = e.y; startRotation = lapRotation; mode = 0; pending = null
                 gestureAt = System.currentTimeMillis(); cancelledGesture = false; return true
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
@@ -217,7 +226,7 @@ private class RhythmView(
                 if (mode == 0 && hypot(dx.toDouble(), dy.toDouble()) > ViewConfiguration.get(context).scaledTouchSlop) {
                     mode = if (abs(dx) > abs(dy)) 1 else 2
                 }
-                if (mode == 1) rotation = startRotation + dx / width * Math.PI * 2
+                if (mode == 1) lapRotation = startRotation + dx / width * Math.PI * 2
                 if (mode == 2 && day == LocalDate.now()) { pending = score(e.y); preview(pending!!) }
                 invalidate(); return true
             }
