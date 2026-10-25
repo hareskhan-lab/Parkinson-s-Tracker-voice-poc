@@ -56,6 +56,9 @@ class EntryStore(private val context: Context) {
         } catch (e: Exception) { file.failWrite(output); throw e }
     }
     private fun copy() = JSONObject(data.toString())
+    @Synchronized fun rhythmEntries(): List<JSONObject> = RhythmLogic.rows(data)
+    @Synchronized fun saveRhythm(entry: JSONObject) { write(RhythmLogic.save(data, entry)) }
+    @Synchronized fun removeRhythm(id: String) { write(RhythmLogic.remove(data, id)) }
     @Synchronized fun name(): String = data.optString("name")
     @Synchronized fun conversation(): List<String> {
         val rows = data.optJSONArray("conversation") ?: JSONArray()
@@ -137,3 +140,4 @@ class EntryStore(private val context: Context) {
         discardDraft()
     }
 }
+

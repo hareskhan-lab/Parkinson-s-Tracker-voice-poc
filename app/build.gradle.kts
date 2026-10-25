@@ -9,8 +9,8 @@ android {
         applicationId = "com.hareskhan.parkinsonvoicepoc"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "0.19"
+        versionCode = 20
+        versionName = "0.20"
     }
     signingConfigs {
         create("persistent") {
@@ -44,6 +44,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
 
 
 
