@@ -7,7 +7,7 @@ permissions:
   contents: read
 concurrency:
   group: daily-rhythm-test
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
     env:
@@ -65,6 +65,12 @@ jobs:
           name: ParkinsonTracker-ui-smoke
           path: ui-smoke/
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: ParkinsonVoicePOC-0.20-signed
           path: app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Rhythm-unit-results
+          path: app/build/test-results/testReleaseUnitTest/

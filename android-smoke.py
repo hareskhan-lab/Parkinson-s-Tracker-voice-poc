@@ -2,8 +2,19 @@ import subprocess,pathlib,time,xml.etree.ElementTree as ET,re
 out=pathlib.Path('ui-smoke');out.mkdir(exist_ok=True)
 def adb(*args):return subprocess.check_output(['adb',*args])
 def dump(name='current'):
- adb('shell','uiautomator','dump','/sdcard/window.xml')
- xml=adb('exec-out','cat','/sdcard/window.xml');(out/(name+'.xml')).write_bytes(xml);return ET.fromstring(xml)
+ for attempt in range(8):
+  adb('shell','rm','-f','/sdcard/window.xml')
+  adb('shell','uiautomator','dump','/sdcard/window.xml')
+  xml=adb('exec-out','cat','/sdcard/window.xml')
+  try:
+   parsed=ET.fromstring(xml)
+   if parsed.tag != 'hierarchy':raise ET.ParseError('No UI hierarchy yet')
+   (out/(name+'.xml')).write_bytes(xml);return parsed
+  except ET.ParseError:
+   time.sleep(.7)
+ (out/'screen-dump-failure.png').write_bytes(adb('exec-out','screencap','-p'))
+ (out/'screen-dump-logcat.txt').write_bytes(adb('logcat','-d','-t','300'))
+ raise AssertionError('Android did not return a valid UI hierarchy after retries')
 def keyboard_closed():
  info=adb('shell','dumpsys','input_method').decode()
  assert not re.search(r'(?:mInputShown|isInputViewShown|mIsInputViewShown)\s*=\s*true',info),'Keyboard unexpectedly shown'
@@ -130,4 +141,5 @@ tap(find('Crexont. 70 / 280 mg · 2 capsules\nOnce a day','content-desc'))
 tap_text('Review or change setup');capture('unfolded-setup-review','Does this look right?')
 tap_text('History');capture('unfolded-history','2 capsules');tap_text('Voice');capture('unfolded-voice','Ready to listen.')
 print('Tap-only setup, clock selection, editable review, draft restore, persistence and dose logging passed; keyboard stayed closed.')
+
 

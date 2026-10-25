@@ -4,8 +4,15 @@ out = pathlib.Path('ui-smoke'); out.mkdir(exist_ok=True)
 pkg = 'com.hareskhan.parkinsonvoicepoc'
 def adb(*args): return subprocess.check_output(['adb', *map(str,args)])
 def tree():
-    adb('shell','uiautomator','dump','/sdcard/rhythm.xml')
-    return ET.fromstring(adb('exec-out','cat','/sdcard/rhythm.xml'))
+    for attempt in range(8):
+        adb('shell','rm','-f','/sdcard/rhythm.xml')
+        adb('shell','uiautomator','dump','/sdcard/rhythm.xml')
+        try:
+            parsed=ET.fromstring(adb('exec-out','cat','/sdcard/rhythm.xml'))
+            if parsed.tag == 'hierarchy': return parsed
+        except ET.ParseError: pass
+        time.sleep(.7)
+    raise AssertionError('No valid Android UI hierarchy after retries')
 def find(text):
     for _ in range(12):
         node = next((n for n in tree().iter() if n.attrib.get('text') == text), None)
