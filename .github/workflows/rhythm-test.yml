@@ -66,10 +66,15 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ParkinsonVoicePOC-0.20-signed
+          name: ParkinsonVoicePOC-0.21-signed
           path: app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: Rhythm-unit-results
           path: app/build/test-results/testReleaseUnitTest/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Rhythm-native-rendering
+          path: app/build/testscreenshots/

@@ -9,8 +9,8 @@ android {
         applicationId = "com.hareskhan.parkinsonvoicepoc"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20
-        versionName = "0.20"
+        versionCode = 21
+        versionName = "0.21"
     }
     signingConfigs {
         create("persistent") {
@@ -29,6 +29,7 @@ android {
             signingConfig = signingConfigs.getByName("persistent")
         }
     }
+    testOptions { unitTests.isIncludeAndroidResources = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -42,6 +43,7 @@ android {
 dependencies {
     implementation("io.github.webrtc-sdk:android:150.7871.01")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("org.json:json:20240303")
 }
 

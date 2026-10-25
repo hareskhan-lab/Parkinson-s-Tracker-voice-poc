@@ -28,6 +28,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     private val blue=Color.rgb(67,129,242)
     val status=label("Ready when you are",12f,muted)
     private lateinit var body:LinearLayout
+    private val rhythm=RhythmUi(a,store)
     private var setupWizard:MedicationSetupWizard?=null
     private var transcript:TextView?=null
     private var transcriptScroll:ScrollView?=null
@@ -48,6 +49,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         val row=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(18),0,dp(18));minimumHeight=dp(80)}
         val lines=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL}
         lines.addView(label(title,20f,bold=true));if(subtitle.isNotBlank())lines.addView(label(subtitle,15f,muted))
+        row.addView(MenuIcon(a,title),LinearLayout.LayoutParams(dp(27),dp(27)).apply{marginEnd=dp(20)})
         row.addView(lines,LinearLayout.LayoutParams(0,-2,1f));row.addView(label("›",30f,muted).apply{setPadding(dp(16),0,dp(4),0)})
         row.isFocusable=true;row.contentDescription="$title. $subtitle";row.setOnClickListener{fn()};body.addView(row);rule()
     }
@@ -56,8 +58,9 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(bg)}
         root.setOnApplyWindowInsetsListener{v,i->v.setPadding(i.systemWindowInsetLeft,i.systemWindowInsetTop,i.systemWindowInsetRight,i.systemWindowInsetBottom);i}
         val header=LinearLayout(a).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(24),dp(16),dp(20),dp(12))}
+        if(screen!="Home")header.addView(action("‹"){goHome()}.apply{contentDescription="Back to Home";textSize=30f;layoutParams=LinearLayout.LayoutParams(dp(48),dp(52)).apply{marginEnd=dp(10)}})
         val titles=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL}
-        titles.addView(label(if(screen=="Home")"Parkinson’s"else screen,28f,bold=true))
+        titles.addView(label(if(screen=="Home")"Parkinson’s"else screen,25f,bold=true))
         titles.addView(label(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),14f,muted))
         header.addView(titles,LinearLayout.LayoutParams(0,-2,1f))
         header.addView(action("Settings"){settings()}.apply{textSize=13f;layoutParams=LinearLayout.LayoutParams(dp(90),dp(52))})
@@ -65,46 +68,59 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         (status.parent as? ViewGroup)?.removeView(status);status.setPadding(dp(24),0,dp(24),dp(10));root.addView(status)
         body=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(8),dp(24),dp(28))}
         root.addView(ScrollView(a).apply{isFillViewport=true;addView(body)},LinearLayout.LayoutParams(-1,0,1f))
-        when(screen){"Home"->home();"My daily rhythm"->RhythmUi(a,store).render(body);"Medications"->medications();"History"->history();"Daily log"->DailyUi(a,store,{render()}).render(body);"Medication setup"->{ if(setupWizard==null)startSetup(false) else setupWizard!!.render(body) };else->voice()}
-        rule(root)
-        val nav=LinearLayout(a).apply{setPadding(dp(12),dp(8),dp(12),dp(8))}
-        for((name,target)in listOf("Home" to "Home","Meds" to "Medications","Day" to "Daily log","History" to "History","Voice" to "Assistant")) nav.addView(Button(a).apply{
-            text=name;isAllCaps=false;textSize=14f;setTextColor(if(screen==target)white else muted);background=shape(if(screen==target)panel else bg)
-            setPadding(0,0,0,0);minWidth=0;minimumWidth=0;maxLines=1;gravity=Gravity.CENTER;letterSpacing=0f
-            setOnClickListener{screen=target;render()}
-        },LinearLayout.LayoutParams(0,dp(56),1f).apply{marginEnd=dp(4)})
-        root.addView(nav);a.setContentView(root)
-    }
-    private fun home(){
-        val profiles=store.medications();val entries=store.entries();val plans=MedicationLogic.occurrences(profiles,entries,LocalDate.now())
-        val next=plans.firstOrNull{it.optString("status")!="taken"}
-        gap(24);body.addView(label("YOUR DAY, AT A GLANCE",12f,muted,true).apply{letterSpacing=.14f;gravity=Gravity.CENTER});gap(24)
-        body.addView(label(if(profiles.isEmpty())"Let’s get\nyou set up" else next?.optString("planned_time")?:"Ready when\nyou are",44f,bold=true).apply{gravity=Gravity.CENTER})
-        gap(12);body.addView(label(if(profiles.isEmpty())"Add your medication once.\nThen just tell us when you take it."else if(next!=null)"Next unconfirmed plan · "+next.optString("medication_name")else"Your medications are ready for quick logging.",16f,muted).apply{gravity=Gravity.CENTER});gap(20)
-        body.addView(action(if(profiles.isEmpty())"Set up medication"else"Log a dose",true){if(profiles.isEmpty()){screen="Medications";render();catalog()}else chooseDose()})
-        body.addView(action("Talk to assistant"){talk("")})
-        body.addView(action("My daily rhythm"){screen="My daily rhythm";render()})
-        body.addView(action("Log symptoms"){talk("log your symptoms")})
-        body.addView(action("Activity, sleep & meals"){screen="Daily log";render()})
-        body.addView(action("Reminders"){DailyUi(a,store,{render()}).reminders()})
-        section("Today’s plan")
-        if(plans.isEmpty())body.addView(label("Add planned times to your medication setup to see them here. Enable optional alerts in Reminders.",15f,muted))
-        val upcoming=plans.filter{it.getString("status")!="taken"}
-        val completed=plans.filter{it.getString("status")=="taken"}
-        if(plans.isNotEmpty() && upcoming.isEmpty())body.addView(label("All planned doses are logged for today.",15f,muted))
-        for(p in upcoming)row(p.getString("planned_time")+"   "+p.getString("medication_name"),"Unconfirmed · tap to log actual time"){
-            quickDose(profiles.first{it.getString("id")==p.getString("profile_id")},p.getString("scheduled_for"))
+        when(screen){
+            "Home"->home()
+            "My daily rhythm"->rhythm.render(body)
+            "Medications"->medications()
+            "History"->history()
+            "Activity"->{DailyUi(a,store,{render()}).render(body,"activity");WatchHealthUi(a,store).renderImported(body,"exercise")}
+            "Meals"->DailyUi(a,store,{render()}).render(body,"meal")
+            "Sleep"->{DailyUi(a,store,{render()}).render(body,"sleep");WatchHealthUi(a,store).renderImported(body,"sleep")}
+            "Watches & health"->WatchHealthUi(a,store).render(body)
+            "MyChart medications"->MedicalImportUi(a,store,{render()}).render(body)
+            "Daily log"->DailyUi(a,store,{render()}).render(body)
+            "Medication setup"->{if(setupWizard==null)startSetup(false)else setupWizard!!.render(body)}
+            else->voice()
         }
-        if(completed.isNotEmpty()){
-            section("Completed today")
-            for(p in completed)row(p.getString("planned_time")+"   "+p.getString("medication_name"),"Taken · "+p.optString("actual_time")){
-                screen="History";render()
+        a.setContentView(root)
+    }
+    fun saveState(state:android.os.Bundle){state.putString("tracker_screen",screen);rhythm.saveState(state)}
+    fun restoreState(state:android.os.Bundle){
+        val saved=state.getString("tracker_screen","Home")
+        screen=if(saved in listOf("Home","My daily rhythm","Medications","History","Activity","Meals","Sleep","Watches & health","MyChart medications","Assistant","Medication setup"))saved else "Home"
+        rhythm.restoreState(state);render()
+    }
+    fun goHome(){screen="Home";render()}
+    private fun open(target:String){screen=target;render()}
+    private fun home(){
+        val profiles=store.medications();val entries=store.entries();val feelings=store.rhythmEntries()
+        val day=LocalDate.now();val plans=MedicationLogic.occurrences(profiles,entries,day)
+        val next=plans.firstOrNull{it.optString("status")!="taken"}
+        body.addView(label("YOUR DAILY RHYTHM",12f,muted,true).apply{letterSpacing=.14f})
+        val doses=entries.filter{it.optString("kind")=="medication"}.mapNotNull{e->DailyLogic.actualTime(e)?.takeIf{it<=System.currentTimeMillis() && RhythmLogic.onDay(it,day)}?.let{it to e}}
+        val today=feelings.filter{RhythmLogic.onDay(it.getLong("at_ms"),day)}
+        body.addView(RhythmGraph(a,day,today,doses,recording=false),LinearLayout.LayoutParams(-1,dp(220)))
+        val latest=today.lastOrNull()
+        body.addView(label(if(latest==null)"Your next check-in starts here"else "Last feeling ${RhythmLogic.signed(latest.getInt("score"))} · ${DailyLogic.time(latest.getLong("at_ms"))}",16f,muted))
+        body.addView(action(if(profiles.isEmpty())"Set up medication"else"Log a dose",true){if(profiles.isEmpty()){screen="Medications";render();catalog()}else chooseDose()})
+        gap(16)
+        row("My daily rhythm","Rotate, zoom and explore dose intervals"){open("My daily rhythm")}
+        row("Medications",if(next==null)"${profiles.size} saved medications"else "Next unconfirmed · ${next.optString("planned_time")} · ${next.optString("medication_name")}"){open("Medications")}
+        row("Activity","Walking, exercise and physical therapy"){open("Activity")}
+        row("Meals","Food, protein and meal times"){open("Meals")}
+        row("Sleep","Night sleep and naps"){open("Sleep")}
+        row("History","Doses, symptoms and daily records"){open("History")}
+        row("Assistant","Talk or log symptoms by voice"){talk("")}
+        row("Reminders","Medication and meal alerts"){DailyUi(a,store,{render()}).reminders()}
+        row("Watches & health","Samsung Health, Fitbit and Apple Watch options"){open("Watches & health")}
+        row("MyChart medications","Import and review your medication list"){open("MyChart medications")}
+        if(store.draft()!=null)row("Continue your draft","Your unfinished entry is kept"){open("Assistant")}
+        if(plans.isNotEmpty()){
+            section("Today’s plan")
+            for(p in plans)row(p.getString("planned_time")+"   "+p.getString("medication_name"),if(p.getString("status")=="taken")"Taken · "+p.optString("actual_time")else"Unconfirmed · tap to log actual time"){
+                if(p.getString("status")=="taken")open("History")else quickDose(profiles.first{it.getString("id")==p.getString("profile_id")},p.getString("scheduled_for"))
             }
         }
-        section("Your tracker")
-        row("Medications","${profiles.size} saved · strength, amount and schedule"){screen="Medications";render()}
-        row("History","${entries.size+store.dailyLogs().size} saved entries"){screen="History";render()}
-        if(store.draft()!=null)row("Continue your draft","Your unfinished entry is kept"){screen="Assistant";render()}
     }
     private fun medications(){
         body.addView(label("Set up once. Log with a word.",23f,bold=true));gap(8)
