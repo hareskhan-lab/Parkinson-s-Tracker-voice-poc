@@ -63,6 +63,16 @@ class RhythmGraphTest{
         val focused=RhythmWindows.betweenDoses(doses).last().window
         render(RhythmGraph(a,day,entries,doses,focused),"cylinder-dose-5-to-6")
     }
+    @Test fun pastDayAndWindowSurviveScreenRecreation(){
+        val a=Robolectric.buildActivity(Activity::class.java).setup().get();val store=EntryStore(a)
+        val day=LocalDate.now().minusDays(1);val full=RhythmWindow.day(day);val focus=full.zoom(4.0,full)
+        val original=android.os.Bundle().apply{putString("rhythm_day",day.toString());putLong("rhythm_start",focus.start);putLong("rhythm_end",focus.end);putDouble("rhythm_yaw",1.25)}
+        val first=RhythmUi(a,store);first.restoreState(original);val saved=android.os.Bundle();first.saveState(saved)
+        val second=RhythmUi(a,store);second.restoreState(saved);val restored=android.os.Bundle();second.saveState(restored)
+        assertEquals(day.toString(),restored.getString("rhythm_day"));assertEquals(focus.start,restored.getLong("rhythm_start"));assertEquals(focus.end,restored.getLong("rhythm_end"));assertEquals(1.25,restored.getDouble("rhythm_yaw"),0.0001)
+        val invalid=android.os.Bundle(original).apply{putLong("rhythm_end",full.end+1)};second.restoreState(invalid);second.saveState(restored)
+        assertEquals(LocalDate.now().toString(),restored.getString("rhythm_day"))
+    }
     @Test fun teslaMenuAndSeparatedSectionsRenderWithoutBottomBar(){
         RuntimeEnvironment.setQualifiers("w411dp-h914dp-420dpi")
         val a=Robolectric.buildActivity(Activity::class.java).setup().get()
@@ -75,7 +85,7 @@ class RhythmGraphTest{
             assertTrue("Missing $label",views.filterIsInstance<android.widget.TextView>().any{it.text.toString()==label})
         }
         assertFalse(views.filterIsInstance<android.widget.Button>().any{it.text.toString() in listOf("Home","Meds","Day","History","Voice")})
-        for(screen in listOf("Activity","Meals","Sleep","Watches & health","MyChart medications")){
+        for(screen in listOf("My daily rhythm","Activity","Meals","Sleep","Watches & health","MyChart medications")){
             ui.screen=screen;ui.render();render(a.window.decorView,"screen-${screen.substringBefore(' ').lowercase()}",1080,2400)
         }
     }

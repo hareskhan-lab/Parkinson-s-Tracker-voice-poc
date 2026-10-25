@@ -96,6 +96,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         val profiles=store.medications();val entries=store.entries();val feelings=store.rhythmEntries()
         val day=LocalDate.now();val plans=MedicationLogic.occurrences(profiles,entries,day)
         val next=plans.firstOrNull{it.optString("status")!="taken"}
+        if(a.packageName.endsWith(".preview"))body.addView(label("Design preview · separate test records",15f,Color.rgb(232,190,103)))
         body.addView(label("YOUR DAILY RHYTHM",12f,muted,true).apply{letterSpacing=.14f})
         val doses=entries.filter{it.optString("kind")=="medication"}.mapNotNull{e->DailyLogic.actualTime(e)?.takeIf{it<=System.currentTimeMillis() && RhythmLogic.onDay(it,day)}?.let{it to e}}
         val today=feelings.filter{RhythmLogic.onDay(it.getLong("at_ms"),day)}

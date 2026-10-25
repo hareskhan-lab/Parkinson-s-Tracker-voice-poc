@@ -10,6 +10,7 @@ import org.json.JSONObject
 import java.time.*
 
 class WatchHealthUi(private val a:Activity,private val store:EntryStore){
+    private var resultMessage:String?=null
     private fun label(s:String,size:Float=17f)=TextView(a).apply{text=s;textSize=size;setTextColor(Color.rgb(231,236,239));setPadding(8,16,8,16)}
     private fun action(s:String,fn:()->Unit)=Button(a).apply{text=s;isAllCaps=false;minHeight=(56*a.resources.displayMetrics.density).toInt();setOnClickListener{fn()}}
     fun render(body:LinearLayout){
@@ -19,7 +20,7 @@ class WatchHealthUi(private val a:Activity,private val store:EntryStore){
         val available=Build.VERSION.SDK_INT>=34
         val granted=permissions.filter{a.checkSelfPermission(it)==PackageManager.PERMISSION_GRANTED}
         body.addView(label(if(!available)"This build’s Health Connect reader requires Android 14 or newer."else "Health access: ${granted.size} of ${permissions.size} read permissions allowed"))
-        val status=label("Tap Import to read the last 7 days. Imported health data stays on this phone.")
+        val status=label(resultMessage?:"Tap Import to read the last 7 days. Imported health data stays on this phone.")
         body.addView(action("Allow health data access"){
             if(available)try{a.requestPermissions(permissions,42)}catch(e:Exception){status.text="Could not request access. Open Health Connect settings."}
             else status.text="Android 14 or newer is required for this reader."
@@ -33,11 +34,11 @@ class WatchHealthUi(private val a:Activity,private val store:EntryStore){
             if(!available){status.text="Android 14 or newer is required.";return@setOnClickListener}
             if(permissions.none{a.checkSelfPermission(it)==PackageManager.PERMISSION_GRANTED}){status.text="Allow at least one read permission first.";return@setOnClickListener}
             import.isEnabled=false;status.text="Reading Health Connect…"
-            HealthReadEngine(a,store).read{message->if(!a.isDestroyed){import.isEnabled=true;status.text=message}}
+            HealthReadEngine(a,store).read{message->if(!a.isDestroyed){resultMessage=message;body.removeAllViews();render(body)}}
         };body.addView(import);body.addView(status)
         body.addView(action("Remove imported health data from this app"){
             AlertDialog.Builder(a).setTitle("Remove imported health data?").setMessage("Manual logs and the original records in Health Connect will remain.")
-                .setPositiveButton("Remove"){_,_->try{store.clearHealth();status.text="Imported health data removed from this app."}catch(_:Exception){status.text="Could not remove imported data. Please retry."}}.setNegativeButton("Keep",null).show()
+                .setPositiveButton("Remove"){_,_->try{store.clearHealth();resultMessage="Imported health data removed from this app.";body.removeAllViews();render(body)}catch(_:Exception){status.text="Could not remove imported data. Please retry."}}.setNegativeButton("Keep",null).show()
         })
         body.addView(label("Imported records are shown by source app to avoid adding overlapping step or heart-rate records together. Reimport updates matching source IDs instead of duplicating them.",14f))
         renderImported(body,null)
@@ -77,7 +78,7 @@ private class HealthReadEngine(private val a:Activity,private val store:EntrySto
             base(r,"sleep",r.startTime,r.endTime).put("label",r.title?.toString()?.takeIf{it.isNotBlank()}?:"Sleep session").put("summary","${Duration.between(r.startTime,r.endTime).toMinutes()} min session · not a sleep-stage estimate")
         }){readType(android.health.connect.datatypes.ExerciseSessionRecord::class.java,"exercise","android.permission.health.READ_EXERCISE",{r->
             base(r,"exercise",r.startTime,r.endTime).put("label",r.title?.toString()?.takeIf{it.isNotBlank()}?:"Exercise session").put("summary","${Duration.between(r.startTime,r.endTime).toMinutes()} min")
-        }){done("Imported $count source records."+(if(errors.isEmpty())" Reopen a section to view updated records."else " Could not read: ${errors.joinToString()}. Other available records were kept."))}}}}
+        }){done("Imported $count source records."+(if(errors.isEmpty())" Updated records are shown below."else " Could not read: ${errors.joinToString()}. Other available records were kept."))}}}}
     }
     private fun base(r:android.health.connect.datatypes.Record,kind:String,start:Instant,end:Instant)=JSONObject()
         .put("id","$kind:${r.metadata.dataOrigin.packageName}:${r.metadata.id}").put("origin",r.metadata.dataOrigin.packageName)

@@ -15,3 +15,42 @@ Application ID, persistent signing identity, encrypted file and Android Keystore
 Validation: unit tests cover reminder defaults, cross-midnight offsets, exact actual times, cancellation by occurrence, unsupported recurrence, conflicting dose times and invalid activity/sleep/meal values. CI builds/tests/signs, verifies the APK, and runs phone/unfolded tap flows plus a background one-minute alarm delivery and snooze check. CI results must be inspected before claiming these checks passed. Physical Fold 6 locked-screen sound/vibration, DND/channel choices, battery restrictions and reboot behavior remain device acceptance checks.
 
 Voice transport and credentials are unchanged. Voice context can read recent daily logs; new daily logs are entered through taps in this release.
+
+
+## Daily rhythm and navigation — Android 0.21
+
+The Home screen uses stacked icon/title/status/chevron rows. Activity, Meals and
+Sleep are separate destinations. The native rhythm canvas projects a translucent
+cylinder with perspective, colored observations, actual-dose checkpoints, day
+navigation, pinch zoom and a dose-interval picker. Focused intervals use an open
+arc so both endpoint doses remain distinct. Viewing, rotation, pinch and cancelled
+gestures never record a feeling. The day/window/yaw survive Activity recreation.
+
+Watches & health reads steps, heart-rate summaries, exercise and sleep from the
+Android 14+ Health Connect framework after explicit read permissions. It imports
+seven days on demand, keeps source IDs, handles pagination, refreshes deleted
+source records and stores results separately from manual logs. Records from
+multiple sources are not added together. Imported health data is excluded from
+voice context. Physical-device permission and vendor synchronization tests remain
+required. Apple Watch/HealthKit integration is not implemented in this Android app.
+
+MyChart medications supports local FHIR R4 JSON Bundle, MedicationRequest and
+MedicationStatement exports. Only supported active records for one patient enter
+an encrypted review inbox. Referenced medication resources are resolved only
+inside the file; remote reference URLs are never fetched. Every medication needs
+manual review and confirmed strength/amount/frequency before being added. The
+import does not record a taken dose, overwrite saved medication profiles or enable
+reminders. Direct MyChart OAuth requires a registered patient-facing Epic client
+and provider configuration and is not implemented in this build.
+
+The debug design preview installs as `com.hareskhan.parkinsonvoicepoc.preview`,
+labeled Parkinson’s Preview. It has its own records and does not upgrade the
+installed tracker. Use it to review the design and gestures. Reuse the private
+preview signing keystore for later preview builds via `PARKINSON_PREVIEW_KEYSTORE`;
+the retained support file is named `ParkinsonPreview-test-signing.keystore`.
+Never commit that keystore or replace the persistent release signing key.
+
+Validation includes pure ledger/FHIR/window tests and native Robolectric graphics
+at phone/unfolded dimensions. Sample graph fixtures are illustrative and are never
+seeded into installed application data. The existing release workflow retains the
+original application ID and persistent signing configuration.

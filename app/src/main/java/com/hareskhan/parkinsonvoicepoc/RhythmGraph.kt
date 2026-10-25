@@ -48,7 +48,11 @@ class RhythmGraph(
         val perspective=850/(850-depth)
         return P((320+x*perspective).toFloat(),(249+(z*sin(pitch)-h*cos(pitch))*perspective).toFloat(),depth.toFloat())
     }
-    private fun point(ms:Long,score:Double=0.0)=project(window.fraction(ms),score)
+    private fun point(ms:Long,score:Double=0.0):P{
+        val f=window.fraction(ms)
+        // A focused interval is an open arc: both boundary-dose checkpoints remain distinct.
+        return project(if(window==bounds)f else .08+.84*f,score)
+    }
     private fun color(score:Double):Int{
         val a:Int;val b:Int;val f:Float
         if(score>=0){a=Color.rgb(245,191,89);b=teal;f=(score/100).toFloat()}else{a=Color.rgb(245,191,89);b=Color.rgb(244,99,104);f=(-score/100).toFloat()}
@@ -120,7 +124,7 @@ class RhythmGraph(
             paint.color=Color.WHITE;paint.strokeWidth=2.5f;c.drawLine(p.x-3,p.y+3,p.x+3,p.y-3,paint)
             if(doses.size<=8)text(c,"D${i+1}",p.x-10,p.y+30,plum,16f)
         }}
-        for(i in 0..3){
+        for(i in 0..if(window==bounds)3 else 4){
             val ms=window.start+window.duration*i/4;val p=point(ms)
             text(c,clock(ms),p.x-24,p.y+if(p.depth>=0)50 else -14,size=16f)
         }

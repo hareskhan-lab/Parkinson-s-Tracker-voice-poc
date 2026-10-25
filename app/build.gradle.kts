@@ -13,6 +13,10 @@ android {
         versionName = "0.21"
     }
     signingConfigs {
+        getByName("debug") {
+            val previewKey = System.getenv("PARKINSON_PREVIEW_KEYSTORE")
+            if (!previewKey.isNullOrBlank()) storeFile = file(previewKey)
+        }
         create("persistent") {
             val path = System.getenv("SIGNING_KEYSTORE_PATH")
             if (!path.isNullOrBlank()) {
@@ -24,7 +28,13 @@ android {
         }
     }
     buildTypes {
+        getByName("debug") {
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            resValue("string", "app_name", "Parkinson’s Preview")
+        }
         getByName("release") {
+            resValue("string", "app_name", "Parkinson’s Tracker")
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("persistent")
         }
