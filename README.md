@@ -131,3 +131,11 @@ has a very transparent light-red film. A neutral floor glow keeps the red region
 from being tinted teal. Reports, timestamps, trace colors and missing-data dots
 retain their meaning. Five launcher-icon concepts were previewed separately;
 no launcher-icon replacement is included pending the user's selection.
+
+## Selected Rhythm Glass launcher icon — Android 0.27
+
+Applies the user's selected icon option 1: emerald/coral glass orb with a white
+feeling wave on charcoal. Android adaptive and round launcher resources use an
+inset transparent foreground to retain the orb inside system masks. Legacy density
+assets and an Android 13+ themed monochrome emblem are included. The original
+Tracker package ID and signing identity are retained for an in-place update.
