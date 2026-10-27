@@ -117,6 +117,7 @@ class MainActivity : Activity() {
         form.addView(field)
         form.addView(Button(this).apply { text="Save access token"; setOnClickListener { try { val value=field.text.toString().trim(); require(value.isNotBlank()); saveAccessToken(value); savedToken=value; field.text.clear(); Toast.makeText(this@MainActivity,"Access token saved",Toast.LENGTH_SHORT).show() } catch(_:Exception) { ui.error("Could not save the access token.") } } })
         form.addView(Button(this).apply { text="Remove saved token"; setOnClickListener { android.app.AlertDialog.Builder(this@MainActivity).setTitle("Remove voice token?").setPositiveButton("Remove") { _,_-> tokenFile.delete(); savedToken=null; stopConversation() }.setNegativeButton("Keep",null).show() } })
+        form.addView(Button(this).apply{text="Hourly check-ins";setOnClickListener{HourlyCheckIns.settings(this@MainActivity)}})
         form.addView(Button(this).apply{text="Reminders";setOnClickListener{DailyUi(this@MainActivity,records,{ui.render()}).reminders()}})
         if(packageName==PreviewTransfer.TRACKER && PreviewTransfer.trusted(this,PreviewTransfer.PREVIEW))form.addView(Button(this).apply{text="Copy saved records from Preview";setOnClickListener{PreviewTransfer.start(this@MainActivity)}})
         form.addView(TextView(this).apply { text="Version ${BuildConfig.VERSION_NAME} · Android. Records remain encrypted on this phone. Voice uses the AI service. Optional alerts are configured under Home → Reminders. Alarm volume and Android permissions affect alerts." })
@@ -219,6 +220,7 @@ class MainActivity : Activity() {
     }
 
 }
+
 
 
 
