@@ -1,7 +1,7 @@
 name: Test daily rhythm tracker
 on:
   push:
-    branches: [ feature/daily-rhythm ]
+    branches: [ feature/daily-rhythm, feat/configurable-check-in-hours ]
   workflow_dispatch:
 permissions:
   contents: read
