@@ -30,6 +30,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     val status=label("Ready when you are",12f,muted)
     private lateinit var body:LinearLayout
     private val rhythm=RhythmUi(a,store)
+    val motor=MotorHome(a,store,{render()},{if(active())stop()else homeTalk()},{active()})
     private var setupWizard:MedicationSetupWizard?=null
     private var startAssistant:Button?=null
     private var stopAssistant:Button?=null
@@ -124,6 +125,8 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         val doses=entries.filter{it.optString("kind")=="medication"}.mapNotNull{e->DailyLogic.actualTime(e)?.takeIf{it<=System.currentTimeMillis() && RhythmLogic.onDay(it,day)}?.let{it to e}}
         val today=feelings.filter{RhythmLogic.onDay(it.getLong("at_ms"),day)}
         body.addView(RhythmGraph(a,day,today,doses,recording=false),LinearLayout.LayoutParams(-1,dp(220)))
+        gap(12);motor.render(body);gap(12)
+        VoiceProposals.pending?.let{proposalCard(it)}
         val latest=today.lastOrNull()
         body.addView(label(if(latest==null)"Your next check-in starts here"else "Last feeling ${RhythmLogic.displayScore(latest.getInt("score"))} · ${DailyLogic.time(latest.getLong("at_ms"))}",16f,muted))
         body.addView(action(if(profiles.isEmpty())"Set up medication"else"Log a dose",true){if(profiles.isEmpty()){screen="Medications";render();catalog()}else chooseDose()})
@@ -137,6 +140,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         row("History","Doses, symptoms and daily records"){open("History")}
         row("Assistant","Talk or log symptoms by voice"){talk("")}
         row("Reminders","Medication and meal alerts"){DailyUi(a,store,{render()}).reminders()}
+        row("Dose timing","Crexont every ~5 h from your actual dose"){motor.timingSettings()}
         row("Watches & health","Samsung Health, Fitbit and Apple Watch options"){open("Watches & health")}
         row("MyChart medications","Import and review your medication list"){open("MyChart medications")}
         if(store.draft()!=null)row("Continue your draft","Your unfinished entry is kept"){open("Assistant")}
@@ -185,9 +189,10 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     fun openReminder(profile:String,scheduled:String,type:String){
         if(type=="dose"){
             val p=store.medications().find{it.optString("id")==profile}
-            val done=store.entries().any{it.optString("profile_id")==profile&&it.optString("scheduled_for")==scheduled}
+            val done=scheduled.isNotBlank()&&store.entries().any{it.optString("profile_id")==profile&&it.optString("scheduled_for")==scheduled}
             if(p!=null&&!done)quickDose(p,scheduled)else{screen="History";render()}
-        }else{screen="Daily log";render()}
+        }else if(type=="motor")MotorCheckInActivity.open(a)
+        else{screen="Daily log";render()}
     }
     private fun history(){body.addView(label("Your saved record",24f,bold=true));gap(8);body.addView(label("Planned and actual times stay separate. A dose stays unconfirmed until you save it.",16f,muted))
         if(store.entries().isEmpty()&&store.dailyLogs().isEmpty()){gap(40);body.addView(label("No entries yet",25f,bold=true));body.addView(label("Your saved doses, symptoms and daily logs will appear here.",16f,muted))}
@@ -201,6 +206,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         d.setOnShowListener{d.getButton(-1).setOnClickListener{try{store.save(e);d.dismiss();render()}catch(ex:Exception){error(ex.message)}}};d.show()
     }
     private fun voice(){body.addView(label("Ready to listen.",28f,bold=true));gap(8);body.addView(label("Tell me when you took it, or how you feel.",16f,muted))
+        VoiceProposals.pending?.let{proposalCard(it)}
         body.addView(action(if(active())"Stop conversation"else"Start conversation",true){if(active())stop()else talk("")})
         section("Conversation");transcript=label(store.conversation().joinToString("\n\n").ifBlank{"Your conversation will appear here."},17f).apply{setTextIsSelectable(true)}
         transcriptScroll=ScrollView(a).apply{addView(transcript)};body.addView(transcriptScroll,LinearLayout.LayoutParams(-1,dp(210)));draft()
@@ -234,6 +240,23 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
             f.addTextChangedListener(watch{d.put(k,f.text.toString().take(2000));if(k=="time")d.remove("taken_at_ms");if(k=="dose_amount")d.put("dose",d.optString("dose_amount")+" • "+d.optString("strength"));try{store.updateDraft(d)}catch(_:Exception){status.text="Draft changes could not be kept"};ready()});body.addView(f)}
         if(setup){gap(12);body.addView(label("Strength is the amount in one capsule/tablet. Amount each time is how many you take. Planned times are optional; reminder notifications are not enabled.",13f,muted))}
         body.addView(saveButton);body.addView(action("Discard this draft"){AlertDialog.Builder(a).setTitle("Discard this draft?").setMessage("Saved history and other unfinished drafts will be kept.").setPositiveButton("Discard"){_,_->store.discardDraft();render()}.setNegativeButton("Keep",null).show()})
+    }
+    /** Voice-proposed check-in: never saved until the user taps Save (or says yes). Unsure → tap choices. */
+    private fun proposalCard(p:JSONObject){
+        val card=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;background=Look.shape(a,Look.panel,22);setPadding(dp(22),dp(18),dp(22),dp(18))}
+        card.addView(Look.label(a,"CONFIRM WHAT I HEARD",12f,Look.accent,true).apply{letterSpacing=.14f})
+        val sure=p.optString("state") in MotorLogic.states && p.optString("confidence","high")!="low"
+        if(sure){
+            card.addView(Look.label(a,MotorLogic.summary(p),24f,bold=true))
+            if(p.optString("note").isNotBlank())card.addView(Look.label(a,"“"+p.optString("note")+"”",16f,muted))
+            card.addView(Look.button(a,"Save",Look.on,80,22f){VoiceProposals.confirm(a){render()}})
+            card.addView(Look.button(a,"Change details"){VoiceProposals.pending=null;MotorCheckInActivity.open(a,p);render()})
+        }else{
+            card.addView(Look.label(a,"I wasn’t sure. Tap how you are moving:",19f))
+            for((k,l) in MotorLogic.states)card.addView(Look.button(a,l,Look.stateColor(k),72,21f){p.put("state",k).put("confidence","high");VoiceProposals.pending=p;render()})
+        }
+        card.addView(Look.button(a,"Cancel"){VoiceProposals.pending=null;render()})
+        body.addView(card,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)})
     }
     fun error(message:String?){AlertDialog.Builder(a).setTitle("Please review").setMessage(message?:"The action could not be completed. Your records are kept.").setPositiveButton("OK",null).show()}
 }
