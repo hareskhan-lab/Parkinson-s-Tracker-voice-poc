@@ -81,6 +81,28 @@ class EntryStore(private val context: Context) {
     @Synchronized fun rhythmEntries(): List<JSONObject> = RhythmLogic.rows(data)
     @Synchronized fun saveRhythm(entry: JSONObject) { write(RhythmLogic.save(data, entry)); HourlyCheckIns.recorded(context) }
     @Synchronized fun removeRhythm(id: String) { write(RhythmLogic.remove(data, id)) }
+    @Synchronized fun motorCheckIns(): List<JSONObject> = MotorLogic.rows(data)
+    @Synchronized fun saveMotor(entry: JSONObject): JSONObject { val e = MotorLogic.validate(entry); write(MotorLogic.save(data, e)); ReminderEngine.rebuild(context); return e }
+    @Synchronized fun removeMotor(id: String) { write(MotorLogic.remove(data, id)); ReminderEngine.rebuild(context) }
+    /** Explicit "Taken" tap: records the dose at [at] without touching any open draft. */
+    @Synchronized fun recordTaken(profileId: String, scheduled: String, at: Long = System.currentTimeMillis()): JSONObject {
+        val time = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z"))
+        val args = JSONObject().put("kind", "medication").put("profile_id", profileId).put("time", time)
+        if (scheduled.isNotBlank() && scheduled != "unscheduled") args.put("scheduled_for", scheduled)
+        val entry = MedicationLogic.dose(args, null, medications()).put("taken_at_ms", at).put("source", "tap")
+        write(RecordLedger.save(data, entry)); ReminderEngine.rebuild(context)
+        return entry
+    }
+    @Synchronized fun removeEntry(id: String) {
+        val next = copy(); val rows = next.optJSONArray("entries") ?: JSONArray()
+        next.put("entries", JSONArray((0 until rows.length()).map { rows.getJSONObject(it) }.filter { it.optString("id") != id }))
+        write(next); ReminderEngine.rebuild(context)
+    }
+    @Synchronized fun setRolling(id: String, minutes: Int) {
+        require(minutes in 0..720) { "Interval must be 0–12 hours." }
+        val rows = medications(); val p = rows.find { it.getString("id") == id } ?: throw IllegalArgumentException("Medication not found.")
+        p.put("rolling_minutes", minutes); write(copy().put("medications", JSONArray(rows))); ReminderEngine.rebuild(context)
+    }
     @Synchronized fun name(): String = data.optString("name")
     @Synchronized fun conversation(): List<String> {
         val rows = data.optJSONArray("conversation") ?: JSONArray()
@@ -96,6 +118,7 @@ class EntryStore(private val context: Context) {
         .put("recent_saved_entries", JSONArray(entries().take(10)))
         .put("saved_medications", JSONArray(medications()))
         .put("recent_daily_logs",JSONArray(dailyLogs().take(15)))
+        .put("recent_motor_checkins", JSONArray(motorCheckIns().takeLast(10)))
         .put("parked_draft_types", data.optJSONObject("parked_drafts") ?: JSONObject())
         .put("recent_conversation", JSONArray(conversation().takeLast(12)))
     @Synchronized fun setName(name: String) { write(copy().put("name", name.trim().take(80))) }

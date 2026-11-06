@@ -13,9 +13,11 @@ android {
         buildConfigField("String", "RUSH_CLIENT_ID", "\"$rushClientId\"")
         minSdk = 26
         targetSdk = 35
-        versionCode = 28
-        versionName = "0.28"
+        versionCode = 29
+        versionName = "0.29"
         manifestPlaceholders["migrationExported"] = "false"
+        // Optional, CI-only: ABI_FILTERS=arm64-v8a keeps the APK small for modern phones. Unset = all ABIs (unchanged).
+        System.getenv("ABI_FILTERS")?.takeIf { it.isNotBlank() }?.let { abis -> ndk { abiFilters += abis.split(",").map { it.trim() } } }
     }
     signingConfigs {
         getByName("debug") {
@@ -38,6 +40,8 @@ android {
             manifestPlaceholders["migrationExported"] = "true"
             manifestPlaceholders["appAuthRedirectScheme"] = "com.hareskhan.parkinsonvoicepoc.preview"
             versionNameSuffix = "-preview"
+            // Optional, CI-only: sign the preview with the persistent release key instead of the debug key.
+            if (System.getenv("PREVIEW_USE_RELEASE_KEY") == "true" && !System.getenv("SIGNING_KEYSTORE_PATH").isNullOrBlank()) signingConfig = signingConfigs.getByName("persistent")
             resValue("string", "app_name", "Parkinson’s Preview")
         }
         getByName("release") {

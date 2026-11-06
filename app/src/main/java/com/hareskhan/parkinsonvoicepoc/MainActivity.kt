@@ -40,7 +40,7 @@ class MainActivity : Activity() {
     private var connecting = false
     private var autoGreetingPending = true
     private val checkInHandler=android.os.Handler(android.os.Looper.getMainLooper())
-    private val checkInTick=object:Runnable{override fun run(){if(!isFinishing){HourlyCheckIns.deliver(this@MainActivity);checkInHandler.postDelayed(this,30000)}}}
+    private val checkInTick=object:Runnable{override fun run(){if(!isFinishing){HourlyCheckIns.deliver(this@MainActivity);if(::ui.isInitialized)ui.motor.tick();checkInHandler.postDelayed(this,30000)}}}
     fun canPromptCheckIn()= !connecting && hasWindowFocus()
     private var savedToken: String? = null
     private val tokenFile by lazy { AtomicFile(File(noBackupFilesDir, "voice-access-token.enc")) }
@@ -63,6 +63,7 @@ class MainActivity : Activity() {
             userName = { records.name() }, entryContext = { records.voiceContext() })
         if(intent.hasExtra("reminder_type")){autoGreetingPending=false;ui.openReminder(intent.getStringExtra("reminder_profile").orEmpty(),intent.getStringExtra("reminder_scheduled").orEmpty(),intent.getStringExtra("reminder_type").orEmpty())}
         ReminderEngine.rebuild(this)
+        showSavedUndo(intent)
         if (autoGreetingPending && !savedToken.isNullOrBlank() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) prepareAndConnect()
     }
     @Deprecated("Legacy back navigation for this Activity")
@@ -87,7 +88,13 @@ class MainActivity : Activity() {
     override fun onPause(){checkInHandler.removeCallbacks(checkInTick);if(HourlyCheckIns.foreground.get()===this)HourlyCheckIns.foreground.clear();super.onPause()}
     override fun onNewIntent(incoming:android.content.Intent){
         super.onNewIntent(incoming);setIntent(incoming)
+        if(::ui.isInitialized)showSavedUndo(incoming)
         if(::ui.isInitialized&&incoming.hasExtra("reminder_type")){stopConversation();ui.openReminder(incoming.getStringExtra("reminder_profile").orEmpty(),incoming.getStringExtra("reminder_scheduled").orEmpty(),incoming.getStringExtra("reminder_type").orEmpty())}
+    }
+    private fun showSavedUndo(i:android.content.Intent){
+        val id=i.getStringExtra("motor_saved")?:return;i.removeExtra("motor_saved");ui.render()
+        val e=records.motorCheckIns().find{it.optString("id")==id}?:return
+        UndoBar.show(this,"Saved · "+MotorLogic.summary(e)){records.removeMotor(id);ui.render()}
     }
     private fun handleTool(name: String, args: JSONObject): JSONObject = when (name) {
         "remember_name" -> { val n=args.optString("name").trim(); require(n.isNotBlank()); records.setName(n); JSONObject().put("status","name_saved") }
@@ -98,6 +105,11 @@ class MainActivity : Activity() {
         "select_draft" -> { records.switchDraft(args.getString("kind")); records.voiceContext().put("status","draft_selected").put("display_message","Other unfinished drafts kept.") }
         "save_draft" -> { val entry=records.saveByVoice(args.getString("draft_id"),args.getLong("updated_at"),args.optBoolean("confirmed")); records.voiceContext().put("status","saved").put("entry",entry).put("display_message",if(entry.optString("kind")=="medication_setup") "Medication setup saved: "+entry.optString("medication_name") else "Saved to history: "+EntryDraft.summary(entry)) }
         "discard_draft" -> { records.discardByVoice(args.getString("draft_id"),args.optBoolean("confirmed")); records.voiceContext().put("status","discarded").put("display_message","Current draft discarded. Other drafts and history kept.") }
+        "propose_motor_checkin" -> { val p=VoiceProposals.propose(args); runOnUiThread{ if(!isDestroyed){ui.screen="Home";ui.render()} }
+            JSONObject().put("status","awaiting_confirmation").put("card",p).put("display_message","Check the card on screen: tap Save, or say yes.") }
+        "confirm_motor_checkin" -> { require(args.optBoolean("confirmed") && VoiceProposals.pending!=null){"No check-in card is waiting, or the user did not confirm."}
+            require(VoiceProposals.pending!!.optString("state") in MotorLogic.states){"State is unsure; ask the user to tap a choice on screen."}
+            runOnUiThread{ if(!isDestroyed) VoiceProposals.confirm(this){ui.render()} }; JSONObject().put("status","saved_with_5s_undo") }
         else -> JSONObject().put("status","unsupported_tool")
     }
     private fun draftResult(d: JSONObject): JSONObject {

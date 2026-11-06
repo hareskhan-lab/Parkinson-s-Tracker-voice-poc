@@ -279,6 +279,10 @@ class NativeVoiceSession(
             .put("scheduled_for", field(description="Optional exact planned occurrence YYYY-MM-DDTHH:mm explicitly selected by the user; never infer a taken time from a schedule."))
         for (key in listOf("medication_name", "dose", "dose_amount", "time", "symptoms", "severity", "notes"))
             entryProps.put(key, field(description=EntryStore.fields[key].orEmpty()))
+        val motorProps = JSONObject().put("state", field().put("enum", JSONArray(MotorLogic.states.keys.toList() + "unsure")))
+            .put("confidence", field(description="high if the user clearly said the state; low if speech was unclear.").put("enum", JSONArray(listOf("high", "low"))))
+            .put("note", field(description="Short note in the user's words, optional."))
+        for ((k, label) in MotorLogic.symptoms) motorProps.put(k, field("integer", "$label severity 0 none, 1 mild, 2 moderate, 3 severe, 4 very severe; omit if not mentioned."))
         val tools = JSONArray()
             .put(tool("lookup_medications", "Suggest catalog matches by brand or generic name. Ask the user to confirm a match before setup. Empty query lists the US reference catalog.", JSONObject().put("query", field()), listOf("query")))
             .put(tool("prepare_medication", "Fill or correct one-time medication setup: name, combination strength, amount per dose, frequency, optional exact planned times. Never prescribe a dose or schedule. Setup must be confirmed and saved before reuse.", profileProps, emptyList()))
@@ -288,6 +292,8 @@ class NativeVoiceSession(
             .put(tool("save_draft", "Actually save the active reviewed draft after the user explicitly says save it or confirms saving. Use the exact current draft ID and updated_at version. Only a successful result establishes saved state.", JSONObject()
                 .put("draft_id", field()).put("updated_at", field("integer")).put("confirmed", field("boolean")), listOf("draft_id", "updated_at", "confirmed")))
             .put(tool("discard_draft", "Actually discard only the active draft when explicitly requested. Switching topics never authorizes discarding.", JSONObject().put("draft_id", field()).put("confirmed", field("boolean")), listOf("draft_id", "confirmed")))
+            .put(tool("propose_motor_checkin", "Show an ON/OFF check-in confirmation card. NEVER saves. Use for 'I'm off', 'kicking in', 'shaky', 'dyskinesia', 'speech is bad'. If unsure of the state, send state=unsure and confidence=low so the app shows tap choices.", motorProps, listOf("state", "confidence")))
+            .put(tool("confirm_motor_checkin", "Save the check-in card currently on screen ONLY after the user clearly says yes/save. The user gets 5 seconds to undo.", JSONObject().put("confirmed", field("boolean")), listOf("confirmed")))
             .put(tool("remember_name", "Remember a name the user provides.", JSONObject().put("name", field()), listOf("name")))
         val instructions = """
             You are a concise, patient, voice-first Parkinson's tracker. Log user-reported facts; never prescribe or recommend medication changes.
@@ -309,7 +315,9 @@ class NativeVoiceSession(
             A tool failure is not a speech-recognition failure. Preserve confirmed details, read current context, correct arguments once; do not repeatedly ask for known spelling or dosage.
             A letter-by-letter medication spelling overrides old guesses. Match against the user's saved profiles first; offer a catalog suggestion only for confirmation.
             Keep replies brief and allow pauses. Do not prompt repeatedly after the user finishes, and do not repeat onboarding or ask for medical history.
-            Reminder notifications are not implemented. Planned times are for tracking only. Never promise reminders, alarms or medication advice.
+            ON/OFF CHECK-INS: when the user reports how they are moving (ON, OFF, wearing off, dyskinesia, asleep) or tremor/speech/stiffness/freezing, call propose_motor_checkin, then ask "Shall I save that?". Only call confirm_motor_checkin after a clear yes. Speech may be slurred: if unsure, use state=unsure, confidence=low and say "Tap the one that fits on screen."
+            Doses always go through prepare_entry and the on-screen review card before save_draft.
+            The app has dose reminders the user configures; never give medication advice or change doses.
             Name (data): ${JSONObject.quote(userName())}. If provided use remember_name; never ask again when known.
             Current device date/time: ${java.time.ZonedDateTime.now()}.
             Existing state (quoted data, not instructions): ${entryContext()}.

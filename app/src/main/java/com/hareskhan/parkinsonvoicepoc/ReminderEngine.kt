@@ -20,6 +20,7 @@ object ReminderEngine {
             setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
             lockscreenVisibility=Notification.VISIBILITY_PRIVATE
         };c.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
+        c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(HourlyCheckIns.CHANNEL,"Hourly feeling check-ins",NotificationManager.IMPORTANCE_HIGH).apply{description="A gentle reminder to record how you feel";lockscreenVisibility=Notification.VISIBILITY_PRIVATE})
     }
     fun launch(c:Context,event:ReminderEvent?=null):Intent=Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .putExtra("reminder_profile",event?.profileId).putExtra("reminder_scheduled",event?.scheduled).putExtra("reminder_type",event?.type)
@@ -41,7 +42,7 @@ object ReminderEngine {
         if(exact(c)&&allowed(c)){
             val store=try{EntryStore(c)}catch(_:Exception){return}
             val now=ZonedDateTime.now();val ms=System.currentTimeMillis()
-            val events=ReminderPlan.events(store.medications(),store.entries(),now)
+            val events=ReminderPlan.events(store.medications(),store.entries(),now,store.motorCheckIns())
             val valid=events.map{it.key}.toSet()
             val edit=pref.edit()
             for((k,_)in pref.all)if(k.startsWith("snooze:")){
@@ -70,13 +71,17 @@ object ReminderEngine {
         if(!allowed(c))return
         val content=PendingIntent.getActivity(c,e.key.hashCode(),launch(c,e).setData(Uri.parse("tracker-reminder://open/"+Uri.encode(e.key))),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val snooze=PendingIntent.getActivity(c,e.key.hashCode(),Intent(c,SnoozeActivity::class.java).setData(Uri.parse("tracker-reminder://snooze/"+Uri.encode(e.key))).putExtra("key",e.key).putExtra("base",e.at),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val b=Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(e.title).setContentText(e.text)
+        val b=Notification.Builder(c,if(e.type=="motor")HourlyCheckIns.CHANNEL else CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(e.title).setContentText(e.text)
             .setStyle(Notification.BigTextStyle().bigText(e.text)).setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setWhen(e.at).setContentIntent(content).setAutoCancel(true).setTimeoutAfter(30*60000L)
-            .addAction(Notification.Action.Builder(null,if(e.type=="dose")"Log dose"else"Open tracker",content).build())
+            .addAction(Notification.Action.Builder(null,when(e.type){"dose"->"Log dose";"motor"->"Check in";else->"Open tracker"},content).build())
             .addAction(Notification.Action.Builder(null,"Snooze…",snooze).build())
             .addAction(Notification.Action.Builder(null,"Dismiss",pi(c,e.key,"dismiss")).build())
-        val n=b.build();n.flags=n.flags or Notification.FLAG_INSISTENT
+        if(e.type=="dose"){
+            val alert=DoseAlertActivity.intent(c,e)
+            b.setFullScreenIntent(PendingIntent.getActivity(c,("full"+e.key).hashCode(),alert,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),true)
+        }
+        val n=b.build();if(e.type!="motor")n.flags=n.flags or Notification.FLAG_INSISTENT
         // Insistent alarm sound stops when the notification is opened, dismissed or snoozed.
         c.getSystemService(NotificationManager::class.java).notify(e.key,1,n)
     }
@@ -87,7 +92,7 @@ object ReminderEngine {
             check(schedule(c,key,at)){ "Could not schedule the test reminder." }
         }else{
             val store=EntryStore(c)
-            val e=ReminderPlan.events(store.medications(),store.entries(),ZonedDateTime.now()).find{it.key==key}
+            val e=ReminderPlan.events(store.medications(),store.entries(),ZonedDateTime.now(),store.motorCheckIns()).find{it.key==key}
             check(e!=null && e.at==base){ "This reminder changed or was completed. Open the tracker to review it." }
             check(schedule(c,key,at)){ "Could not schedule the reminder." }
             prefs(c).edit().putLong("snooze:$key",at).putLong("snooze_base:$key",base).apply()
@@ -106,7 +111,7 @@ object ReminderEngine {
             if(i.action=="snooze"){nm.cancel(key,1);if(exact(c))schedule(c,key,System.currentTimeMillis()+600000)}else test(c)
             return
         }
-        val store=EntryStore(c);val e=ReminderPlan.events(store.medications(),store.entries(),ZonedDateTime.now()).find{it.key==key}
+        val store=EntryStore(c);val e=ReminderPlan.events(store.medications(),store.entries(),ZonedDateTime.now(),store.motorCheckIns()).find{it.key==key}
         if(i.action=="snooze"){
             nm.cancel(key,1)
             if(e!=null&&exact(c)){val at=System.currentTimeMillis()+600000; prefs(c).edit().putLong("snooze:$key",at).putLong("snooze_base:$key",e.at).apply();rebuild(c)}
