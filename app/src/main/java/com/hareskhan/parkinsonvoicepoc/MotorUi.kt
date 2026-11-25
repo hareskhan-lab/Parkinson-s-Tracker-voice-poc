@@ -146,13 +146,17 @@ class MotorCheckInActivity : Activity() {
 /** Home-screen cards: next-dose countdown, "I'm OFF now", push-to-talk and wearing-off stats. */
 class MotorHome(private val a: Activity, private val store: EntryStore, private val refresh: () -> Unit, private val talk: () -> Unit, private val talking: () -> Boolean) {
     var countdown: TextView? = null
+    private var undoEntryId: String? = null
     data class Due(val profile: JSONObject, val at: Long)
     fun nextDue(now: Long = System.currentTimeMillis()): Due? = store.medications().filter { MotorLogic.rolling(it) > 0 }.mapNotNull { p ->
         val last = store.entries().filter { it.optString("kind") == "medication" && it.optString("profile_id") == p.optString("id") }
             .mapNotNull { DailyLogic.actualTime(it)?.takeIf { t -> t <= now } }.maxOrNull()
         MotorLogic.nextRolling(last, MotorLogic.rolling(p))?.let { Due(p, it) }
     }.minByOrNull { it.at }
-    fun tick() { val d = nextDue() ?: return; countdown?.text = text(d) }
+    fun tick() {
+        if (undoEntryId != null && MotorLogic.recentUndoableDose(store.entries()) == null) { refresh(); return }
+        val d = nextDue() ?: return; countdown?.text = text(d)
+    }
     private fun text(d: Due) = d.profile.optString("medication_name") + " " + MotorLogic.countdown(System.currentTimeMillis(), d.at)
     fun render(body: LinearLayout) {
         val due = nextDue()
@@ -163,6 +167,23 @@ class MotorHome(private val a: Activity, private val store: EntryStore, private 
             countdown = Look.label(a, text(due), 30f, bold = true); card.addView(countdown)
             card.addView(Look.button(a, "Taken now", Look.on, 80, 22f) { taken(due.profile) })
             body.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Look.dp(a, 12) })
+        }
+        val recentDose = MotorLogic.recentUndoableDose(store.entries())
+        undoEntryId = recentDose?.optString("id")
+        if (recentDose != null) {
+            val at = DailyLogic.actualTime(recentDose) ?: System.currentTimeMillis()
+            val minsLeft = (((at + MotorLogic.DOSE_UNDO_WINDOW_MS) - System.currentTimeMillis()) / 60_000L).coerceIn(1, 10)
+            val undoCard = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = Look.shape(a, Color.rgb(36, 42, 48), 22); setPadding(Look.dp(a, 20), Look.dp(a, 14), Look.dp(a, 20), Look.dp(a, 16)) }
+            undoCard.addView(Look.label(a, "LOGGED RECENTLY · UNDO FOR $minsLeft MIN", 12f, Look.on, true).apply { letterSpacing = .14f })
+            undoCard.addView(Look.label(a, "${recentDose.optString("medication_name")} · ${DailyLogic.time(at).substringAfter(", ")}", 18f, bold = true).apply { setPadding(0, Look.dp(a, 4), 0, 0) })
+            undoCard.addView(Look.button(a, "Undo last dose", Color.rgb(66, 44, 48), 68, 19f) {
+                val id = recentDose.optString("id")
+                store.removeEntry(id)
+                ReminderEngine.cancelUndoNotification(a, id)
+                refresh()
+                Toast.makeText(a, "Removed ${recentDose.optString("medication_name")} dose", Toast.LENGTH_SHORT).show()
+            }.apply { contentDescription = "Undo last dose: ${recentDose.optString("medication_name")}" })
+            body.addView(undoCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Look.dp(a, 12) })
         }
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(Look.button(a, "I’m OFF now", Look.off, Look.HUGE, 22f) {
@@ -178,7 +199,7 @@ class MotorHome(private val a: Activity, private val store: EntryStore, private 
         try {
             val e = store.recordTaken(p.getString("id"), ""); refresh()
             val warn = MotorLogic.amantadineWarning(p.optString("medication_name"), java.time.LocalTime.now())
-            UndoBar.show(a, "${p.optString("medication_name")} logged ${DailyLogic.time(System.currentTimeMillis()).substringAfter(", ")}") { store.removeEntry(e.getString("id")); refresh() }
+            UndoBar.show(a, "${p.optString("medication_name")} logged ${DailyLogic.time(System.currentTimeMillis()).substringAfter(", ")}") { store.removeEntry(e.getString("id")); ReminderEngine.cancelUndoNotification(a, e.getString("id")); refresh() }
             if (warn != null) AlertDialog.Builder(a).setTitle("Late amantadine").setMessage(warn).setPositiveButton("OK", null).show()
         } catch (ex: Exception) { AlertDialog.Builder(a).setMessage(ex.message ?: "Could not log.").setPositiveButton("OK", null).show() }
     }

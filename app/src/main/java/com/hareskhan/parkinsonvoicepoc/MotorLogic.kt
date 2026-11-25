@@ -16,6 +16,7 @@ object MotorLogic {
     val severityLabels = listOf("None", "Mild", "Moderate", "Severe", "Very severe")
     const val KEY = "motor_checkins"
     const val DEFAULT_ROLLING_MINUTES = 300
+    const val DOSE_UNDO_WINDOW_MS = 10 * 60_000L
     /** An observed state is assumed to persist at most this long without a newer check-in. */
     const val MAX_SPAN_MS = 3 * 3600_000L
     val POST_DOSE_MINUTES = listOf(180, 240)
@@ -102,6 +103,12 @@ object MotorLogic {
         return if (now <= due) "in $t" else "$t late"
     }
     fun isLate(now: Long, due: Long, graceMinutes: Int = 15) = now > due + graceMinutes * 60_000L
+    /** Most recent medication dose logged within the last 10 minutes, eligible for one-tap Undo on Home. */
+    fun recentUndoableDose(entries: List<JSONObject>, now: Long = System.currentTimeMillis()): JSONObject? =
+        entries.asSequence()
+            .filter { it.optString("kind") == "medication" }
+            .mapNotNull { e -> DailyLogic.actualTime(e)?.takeIf { it in (now - DOSE_UNDO_WINDOW_MS)..(now + 60_000L) }?.let { it to e } }
+            .maxByOrNull { it.first }?.second
     /** Snooze choices that never push past (next dose − 60 min); always offers at least 5 minutes. */
     fun smartSnooze(now: Long, nextDoseAt: Long?): List<Int> {
         val base = listOf(10, 20, 30, 60)
