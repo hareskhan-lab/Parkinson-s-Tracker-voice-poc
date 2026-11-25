@@ -103,6 +103,19 @@ class EntryStore(private val context: Context) {
         val rows = medications(); val p = rows.find { it.getString("id") == id } ?: throw IllegalArgumentException("Medication not found.")
         p.put("rolling_minutes", minutes); write(copy().put("medications", JSONArray(rows))); ReminderEngine.rebuild(context)
     }
+    /** Debug Preview only (screenshots/demo): adds records tagged source=sample. Refuses to run in the real Tracker. */
+    @Synchronized fun importSampleForPreview(sample: JSONObject) {
+        check(BuildConfig.DEBUG && context.packageName.endsWith(".preview")) { "Sample data is only for the Preview build." }
+        val next = copy()
+        for (key in listOf("medications", "entries", "life_logs", "rhythm_entries", MotorLogic.KEY)) {
+            val incoming = sample.optJSONArray(key) ?: continue
+            val rows = next.optJSONArray(key) ?: JSONArray(); val ids = (0 until rows.length()).map { rows.getJSONObject(it).optString("id") }.toMutableSet()
+            for (i in 0 until incoming.length()) incoming.getJSONObject(i).let { if (ids.add(it.getString("id"))) rows.put(it) }
+            next.put(key, rows)
+        }
+        if (sample.has("name")) next.put("name", sample.getString("name"))
+        write(next)
+    }
     @Synchronized fun name(): String = data.optString("name")
     @Synchronized fun conversation(): List<String> {
         val rows = data.optJSONArray("conversation") ?: JSONArray()

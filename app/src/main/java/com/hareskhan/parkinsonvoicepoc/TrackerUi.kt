@@ -83,6 +83,8 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
             "Watches & health"->WatchHealthUi(a,store).render(body)
             "MyChart medications"->MedicalImportUi(a,store,{render()}).render(body)
             "Daily log"->DailyUi(a,store,{render()}).render(body)
+            "Trends"->TrendsUi(a,store,{render()},{open("Doctor report")}).render(body)
+            "Doctor report"->DoctorReportUi(a,store,{render()}).render(body)
             "Medication setup"->{if(setupWizard==null)startSetup(false)else setupWizard!!.render(body)}
             else->voice()
         }
@@ -91,7 +93,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     fun saveState(state:android.os.Bundle){state.putString("tracker_screen",screen);rhythm.saveState(state)}
     fun restoreState(state:android.os.Bundle){
         val saved=state.getString("tracker_screen","Home")
-        screen=if(saved in listOf("Home","My daily rhythm","Medications","History","Activity","Meals","Sleep","Watches & health","MyChart medications","Assistant","Medication setup"))saved else "Home"
+        screen=if(saved in listOf("Home","My daily rhythm","Medications","History","Activity","Meals","Sleep","Watches & health","MyChart medications","Assistant","Medication setup","Trends","Doctor report"))saved else "Home"
         rhythm.restoreState(state);render()
     }
     fun goHome(){screen="Home";render()}
@@ -133,6 +135,8 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         gap(16)
         row("Check in now","One tap to record how you feel"){HourlyCheckIns.open(a)}
         row("My daily rhythm","Rotate, zoom and explore dose intervals"){open("My daily rhythm")}
+        row("Trends","Your week: symptoms, OFF times and doses"){open("Trends")}
+        row("Doctor visit report","Share a PDF summary and CSV of your logs"){open("Doctor report")}
         row("Medications",if(next==null)"${profiles.size} saved medications"else "Next unconfirmed · ${next.optString("planned_time")} · ${next.optString("medication_name")}"){open("Medications")}
         row("Activity","Walking, exercise and physical therapy"){open("Activity")}
         row("Meals","Food, protein and meal times"){open("Meals")}

@@ -315,7 +315,7 @@ class NativeVoiceSession(
             A tool failure is not a speech-recognition failure. Preserve confirmed details, read current context, correct arguments once; do not repeatedly ask for known spelling or dosage.
             A letter-by-letter medication spelling overrides old guesses. Match against the user's saved profiles first; offer a catalog suggestion only for confirmation.
             Keep replies brief and allow pauses. Do not prompt repeatedly after the user finishes, and do not repeat onboarding or ask for medical history.
-            ON/OFF CHECK-INS: when the user reports how they are moving (ON, OFF, wearing off, dyskinesia, asleep) or tremor/speech/stiffness/freezing, call propose_motor_checkin, then ask "Shall I save that?". Only call confirm_motor_checkin after a clear yes. Speech may be slurred: if unsure, use state=unsure, confidence=low and say "Tap the one that fits on screen."
+            ON/OFF CHECK-INS: when the user reports how they are moving (ON, OFF, wearing off, dyskinesia, asleep) or tremor/speech/stiffness/slowness/freezing, call propose_motor_checkin, then ask "Shall I save that?". Only call confirm_motor_checkin after a clear yes. Speech may be slurred: if unsure, use state=unsure, confidence=low and say "Tap the one that fits on screen."
             Doses always go through prepare_entry and the on-screen review card before save_draft.
             The app has dose reminders the user configures; never give medication advice or change doses.
             Name (data): ${JSONObject.quote(userName())}. If provided use remember_name; never ask again when known.
