@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Not exported: only adb as root on a test emulator can start it. Demo data for screenshots. -->
+        <activity android:name=".SampleDataActivity" android:exported="false"/>
+    </application>
+</manifest>

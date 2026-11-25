@@ -12,7 +12,7 @@ import java.util.UUID
 object MotorLogic {
     const val ON = "on"; const val OFF = "off"; const val DYSK = "on_dyskinesia"; const val ASLEEP = "asleep"
     val states = linkedMapOf(ON to "ON", OFF to "OFF", DYSK to "ON with dyskinesia", ASLEEP to "Asleep")
-    val symptoms = linkedMapOf("tremor" to "Tremor", "speech" to "Speech", "stiffness" to "Stiffness", "freezing" to "Freezing")
+    val symptoms = linkedMapOf("tremor" to "Tremor", "speech" to "Speech", "stiffness" to "Stiffness", "slowness" to "Slowness", "freezing" to "Freezing")
     val severityLabels = listOf("None", "Mild", "Moderate", "Severe", "Very severe")
     const val KEY = "motor_checkins"
     const val DEFAULT_ROLLING_MINUTES = 300
