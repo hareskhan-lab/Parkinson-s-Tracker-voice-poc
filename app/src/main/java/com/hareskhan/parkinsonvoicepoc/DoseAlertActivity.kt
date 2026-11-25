@@ -37,10 +37,11 @@ class DoseAlertActivity : Activity() {
         body.addView(Look.button(this, "Taken", Look.on, 160, 34f) {
             if (busy || p == null) return@button; busy = true
             try {
-                store.recordTaken(profile, intent.getStringExtra("scheduled").orEmpty())
+                val saved = store.recordTaken(profile, intent.getStringExtra("scheduled").orEmpty())
                 getSystemService(NotificationManager::class.java).cancel(key, 1)
-                Toast.makeText(this, "$name logged now. Open the tracker to undo or edit.", Toast.LENGTH_LONG).show()
-                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("dose_saved", true))
+                ReminderEngine.notifyTakenUndo(this, saved)
+                Toast.makeText(this, "$name logged. Undo available for 10 min.", Toast.LENGTH_LONG).show()
+                startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("dose_saved_id", saved.getString("id")))
                 finish()
             } catch (e: Exception) { busy = false; Toast.makeText(this, e.message ?: "Could not log.", Toast.LENGTH_LONG).show() }
         }.apply { contentDescription = "Taken. Log $name as taken now." })

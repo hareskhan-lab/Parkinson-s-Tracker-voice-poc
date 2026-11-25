@@ -58,4 +58,14 @@ class MotorLogicTest {
         assertNull(MotorLogic.amantadineWarning("Amantadine", LocalTime.of(13, 0)))
         assertNull(MotorLogic.amantadineWarning("Crexont", LocalTime.of(20, 0)))
     }
+    @Test fun recentUndoableDoseWindowIsTenMinutes() {
+        val now = at(12, 0)
+        val old = JSONObject().put("id", "d1").put("kind", "medication").put("taken_at_ms", at(11, 49))
+        val sym = JSONObject().put("id", "s1").put("kind", "symptom").put("taken_at_ms", at(11, 58))
+        val ok1 = JSONObject().put("id", "d2").put("kind", "medication").put("taken_at_ms", at(11, 52))
+        val ok2 = JSONObject().put("id", "d3").put("kind", "medication").put("taken_at_ms", at(11, 58))
+        assertNull(MotorLogic.recentUndoableDose(listOf(old, sym), now))
+        assertEquals("d3", MotorLogic.recentUndoableDose(listOf(old, sym, ok1, ok2), now)?.getString("id"))
+        assertNull(MotorLogic.recentUndoableDose(listOf(ok1), at(12, 3)))
+    }
 }

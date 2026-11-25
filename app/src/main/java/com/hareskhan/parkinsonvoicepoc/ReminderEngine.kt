@@ -10,6 +10,8 @@ import java.time.ZonedDateTime
 
 object ReminderEngine {
     const val CHANNEL="dose_alarms_v1"
+    const val UNDO_CHANNEL="dose_undo_v1"
+    const val UNDO_PREFIX="dose-undo:"
     private fun prefs(c:Context)=c.getSharedPreferences("reminder_delivery",Context.MODE_PRIVATE)
     private fun manager(c:Context)=c.getSystemService(AlarmManager::class.java)
     fun exact(c:Context)=Build.VERSION.SDK_INT<31 || manager(c).canScheduleExactAlarms()
@@ -21,6 +23,7 @@ object ReminderEngine {
             lockscreenVisibility=Notification.VISIBILITY_PRIVATE
         };c.getSystemService(NotificationManager::class.java).createNotificationChannel(ch)
         c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(HourlyCheckIns.CHANNEL,"Hourly feeling check-ins",NotificationManager.IMPORTANCE_HIGH).apply{description="A gentle reminder to record how you feel";lockscreenVisibility=Notification.VISIBILITY_PRIVATE})
+        c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(UNDO_CHANNEL,"Recent dose undo",NotificationManager.IMPORTANCE_DEFAULT).apply{description="10-minute undo confirmation after tapping Taken";setSound(null,null);enableVibration(false);lockscreenVisibility=Notification.VISIBILITY_PRIVATE})
     }
     fun launch(c:Context,event:ReminderEvent?=null):Intent=Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .putExtra("reminder_profile",event?.profileId).putExtra("reminder_scheduled",event?.scheduled).putExtra("reminder_type",event?.type)
@@ -52,7 +55,7 @@ object ReminderEngine {
             edit.apply()
             // Cancel displayed alarms which no longer correspond to an unconfirmed event.
             val nm=c.getSystemService(NotificationManager::class.java)
-            for(n in nm.activeNotifications)if(n.tag!=null && n.tag!="test"){
+            for(n in nm.activeNotifications)if(n.tag!=null && n.tag!="test" && !n.tag.startsWith(UNDO_PREFIX)){
                 val event=events.find{it.key==n.tag}
                 if(event==null || event.at!=n.notification.`when`)nm.cancel(n.tag,n.id)
             }
@@ -74,7 +77,17 @@ object ReminderEngine {
         val b=Notification.Builder(c,if(e.type=="motor")HourlyCheckIns.CHANNEL else CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm).setContentTitle(e.title).setContentText(e.text)
             .setStyle(Notification.BigTextStyle().bigText(e.text)).setCategory(Notification.CATEGORY_ALARM).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setWhen(e.at).setContentIntent(content).setAutoCancel(true).setTimeoutAfter(30*60000L)
-            .addAction(Notification.Action.Builder(null,when(e.type){"dose"->"Log dose";"motor"->"Check in";else->"Open tracker"},content).build())
+            .apply{
+                if(e.type=="dose"){
+                    val takenPi=PendingIntent.getBroadcast(c,("taken:"+e.key).hashCode(),
+                        Intent(c,ReminderReceiver::class.java).setAction("taken").setData(Uri.parse("tracker-reminder://taken/"+Uri.encode(e.key)))
+                            .putExtra("key",e.key).putExtra("profile",e.profileId).putExtra("scheduled",e.scheduled),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                    addAction(Notification.Action.Builder(null,"Taken",takenPi).build())
+                }else{
+                    addAction(Notification.Action.Builder(null,if(e.type=="motor")"Check in"else"Open tracker",content).build())
+                }
+            }
             .addAction(Notification.Action.Builder(null,"Snooze…",snooze).build())
             .addAction(Notification.Action.Builder(null,"Dismiss",pi(c,e.key,"dismiss")).build())
         if(e.type=="dose"){
@@ -106,6 +119,22 @@ object ReminderEngine {
         val key=i.getStringExtra("key")?:return
         val nm=c.getSystemService(NotificationManager::class.java)
         if(i.action=="dismiss"){nm.cancel(key,1);return}
+        if(i.action=="undo_taken"){
+            val id=i.getStringExtra("entry_id")?:return
+            cancelUndoNotification(c,id)
+            EntryStore.shared(c).removeEntry(id)
+            return
+        }
+        if(i.action=="taken"){
+            nm.cancel(key,1)
+            val profile=i.getStringExtra("profile").orEmpty()
+            val scheduled=i.getStringExtra("scheduled").orEmpty()
+            if(profile.isNotBlank()){
+                val saved=EntryStore.shared(c).recordTaken(profile,scheduled)
+                notifyTakenUndo(c,saved)
+            }
+            return
+        }
         if(key=="refresh"){rebuild(c);HourlyCheckIns.rebuild(c,true);return}
         if(key=="test"){
             if(i.action=="snooze"){nm.cancel(key,1);if(exact(c))schedule(c,key,System.currentTimeMillis()+600000)}else test(c)
@@ -119,6 +148,30 @@ object ReminderEngine {
         }
         if(e!=null && ReminderPlan.deliveryTime(e.at,prefs(c).getLong("snooze:$key",0),prefs(c).getLong("snooze_base:$key",Long.MIN_VALUE))<=System.currentTimeMillis()+1000){prefs(c).edit().remove("snooze:$key").remove("snooze_base:$key").apply();notify(c,e)}
         rebuild(c)
+    }
+    fun notifyTakenUndo(c:Context,entry:org.json.JSONObject){
+        if(!allowed(c))return
+        channel(c)
+        val id=entry.optString("id");if(id.isBlank())return
+        val name=entry.optString("medication_name").ifBlank{"Medication"}
+        val at=DailyLogic.actualTime(entry)?:System.currentTimeMillis()
+        val time=DailyLogic.time(at).substringAfter(", ")
+        val open=PendingIntent.getActivity(c,("open-undo:"+id).hashCode(),launch(c).putExtra("dose_saved_id",id),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val undo=PendingIntent.getBroadcast(c,("undo:"+id).hashCode(),
+            Intent(c,ReminderReceiver::class.java).setAction("undo_taken").setData(Uri.parse("tracker-reminder://undo/"+Uri.encode(id)))
+                .putExtra("key",UNDO_PREFIX+id).putExtra("entry_id",id),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val n=Notification.Builder(c,UNDO_CHANNEL).setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("Logged $name · $time")
+            .setContentText("Tap Undo if tapped by mistake (available 10 min).")
+            .setWhen(at).setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
+            .setTimeoutAfter(MotorLogic.DOSE_UNDO_WINDOW_MS)
+            .addAction(Notification.Action.Builder(null,"Undo",undo).build())
+            .build()
+        c.getSystemService(NotificationManager::class.java).notify(UNDO_PREFIX+id,1,n)
+    }
+    fun cancelUndoNotification(c:Context,entryId:String){
+        if(entryId.isNotBlank())c.getSystemService(NotificationManager::class.java).cancel(UNDO_PREFIX+entryId,1)
     }
 }
 class ReminderReceiver:BroadcastReceiver(){override fun onReceive(c:Context,i:Intent){try{ReminderEngine.receive(c,i)}catch(_:Exception){android.util.Log.e("TrackerReminders","Could not rebuild reminders; open tracker to review permissions.")}}}

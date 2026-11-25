@@ -92,9 +92,18 @@ class MainActivity : Activity() {
         if(::ui.isInitialized&&incoming.hasExtra("reminder_type")){stopConversation();ui.openReminder(incoming.getStringExtra("reminder_profile").orEmpty(),incoming.getStringExtra("reminder_scheduled").orEmpty(),incoming.getStringExtra("reminder_type").orEmpty())}
     }
     private fun showSavedUndo(i:android.content.Intent){
-        val id=i.getStringExtra("motor_saved")?:return;i.removeExtra("motor_saved");ui.render()
-        val e=records.motorCheckIns().find{it.optString("id")==id}?:return
-        UndoBar.show(this,"Saved · "+MotorLogic.summary(e)){records.removeMotor(id);ui.render()}
+        i.getStringExtra("motor_saved")?.let{id->
+            i.removeExtra("motor_saved");ui.render()
+            records.motorCheckIns().find{it.optString("id")==id}?.let{e->
+                UndoBar.show(this,"Saved · "+MotorLogic.summary(e)){records.removeMotor(id);ui.render()}
+            }
+        }
+        i.getStringExtra("dose_saved_id")?.let{id->
+            i.removeExtra("dose_saved_id");ui.render()
+            records.entries().find{it.optString("id")==id}?.let{e->
+                UndoBar.show(this,"Logged · "+e.optString("medication_name")){records.removeEntry(id);ReminderEngine.cancelUndoNotification(this,id);ui.render()}
+            }
+        }
     }
     private fun handleTool(name: String, args: JSONObject): JSONObject = when (name) {
         "remember_name" -> { val n=args.optString("name").trim(); require(n.isNotBlank()); records.setName(n); JSONObject().put("status","name_saved") }
