@@ -61,7 +61,7 @@ class DoctorReportUi(private val a: Activity, private val store: EntryStore, pri
             LinearLayout.LayoutParams(0, dp(Look.TAP), 1f).apply { topMargin = dp(10); if (i < 2) marginEnd = dp(10) })
         body.addView(row)
         val (from, to) = ReportLogic.rangeFor(days)
-        val report = ReportLogic.build(store.name(), store.medications(), store.entries(), store.motorCheckIns(), from, to)
+        val report = ReportLogic.build(store.name(), store.medications(), store.entries(), store.motorCheckIns(), from, to, dailyLogs = store.dailyLogs())
         val f = DateTimeFormatter.ofPattern("MMM d")
         val card = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = Look.shape(a, Look.panel, 22); setPadding(dp(18), dp(16), dp(18), dp(16)) }
         card.addView(Look.label(a, from.format(f) + " – " + to.format(f), 20f, bold = true))
@@ -74,7 +74,12 @@ class DoctorReportUi(private val a: Activity, private val store: EntryStore, pri
         body.addView(Look.label(a, "Everything is made on this phone. Nothing is uploaded unless you pick where to send it, such as email or MyChart messages. Exported files are cleared next time you export.", 14f, Look.muted).apply { setPadding(0, dp(16), 0, 0) })
     }
 
-    private fun share(from: LocalDate, to: LocalDate, pdf: Boolean, csv: Boolean) {
+    private fun share(from: LocalDate, to: LocalDate, pdf: Boolean, csv: Boolean) = shareReport(a, store, from, to, pdf, csv)
+}
+
+/** Builds the report files on this phone and opens the Android share sheet. Used by the report screen and the Home one-tap button. */
+fun shareReport(a: Activity, store: EntryStore, from: LocalDate, to: LocalDate, pdf: Boolean, csv: Boolean) {
+    run {
         try {
             val files = export(a, store, from, to, pdf, csv)
             val uris = ArrayList(files.map { ExportProvider.uri(a, it) })
@@ -94,7 +99,7 @@ fun export(c: Context, store: EntryStore, from: LocalDate, to: LocalDate, pdf: B
     val dir = ExportProvider.dir(c); dir.listFiles()?.forEach { it.delete() }
     val tag = "${from}_to_$to"; val out = mutableListOf<File>()
     if (pdf) {
-        val report = ReportLogic.build(store.name(), store.medications(), store.entries(), store.motorCheckIns(), from, to)
+        val report = ReportLogic.build(store.name(), store.medications(), store.entries(), store.motorCheckIns(), from, to, dailyLogs = store.dailyLogs())
         val f = File(dir, "Parkinsons_Doctor_Report_$tag.pdf")
         f.outputStream().use { DoctorReportPdf.write(report, it, BuildConfig.VERSION_NAME) }; out.add(f)
     }

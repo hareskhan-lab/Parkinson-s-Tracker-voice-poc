@@ -17,7 +17,8 @@ object ReportLogic {
         val stateMinutes: Map<String, Long>, val offEpisodes: Int, val checkIns: Int, val checkInDays: Int,
         val wearingOff: List<Long>, val doseIntervals: Int, val offBeforeNext: Int,
         val symptomAverages: Map<String, Double?>, val weekly: List<Pair<LocalDate, Map<TrendsLogic.Metric, Double?>>>,
-        val notes: List<Note>, val questions: List<String>, val suggestions: List<String>)
+        val notes: List<Note>, val questions: List<String>, val suggestions: List<String>,
+        val proteinMeals: Int = 0, val proteinNearDose: Int = 0, val levodopaDoses: Int = 0)
 
     fun rangeFor(days: Int, today: LocalDate = LocalDate.now()) = today.minusDays(days - 1L) to today
 
@@ -49,7 +50,7 @@ object ReportLogic {
     private val question = Regex("""\?|\bask (the |my )?(doctor|neuro)|\bquestion\b|\bshould i\b|\bwhy (do|does|am|is)\b|\bdiscuss\b""", RegexOption.IGNORE_CASE)
 
     fun build(name: String, medications: List<JSONObject>, entries: List<JSONObject>, checkIns: List<JSONObject>, from: LocalDate, to: LocalDate,
-              zone: ZoneId = ZoneId.systemDefault(), now: Long = System.currentTimeMillis()): Report {
+              zone: ZoneId = ZoneId.systemDefault(), now: Long = System.currentTimeMillis(), dailyLogs: List<JSONObject> = emptyList()): Report {
         val start = from.atStartOfDay(zone).toInstant().toEpochMilli(); val end = minOf(to.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), now)
         val checks = checkIns.filter { it.optLong("at_ms") in start until end }
         val inRangeEntries = entries.filter { e -> (DailyLogic.actualTime(e, zone) ?: e.optLong("confirmed_at")).let { it in start until end } }
@@ -57,6 +58,7 @@ object ReportLogic {
         val wearing = MotorLogic.wearingOffMinutes(levodopa, checkIns)
         val intervals = levodopa.zipWithNext().filter { (a, b) -> TrendsLogic.dayOf(a, zone) == TrendsLogic.dayOf(b, zone) }
         val offBefore = intervals.count { (a, b) -> checkIns.any { it.optString("state") == MotorLogic.OFF && it.optLong("at_ms") in (a + 60 * 60_000L) until b } }
+        val protein = ProteinLogic.times(dailyLogs).filter { it in start until end }
         val points = TrendsLogic.points(checks, inRangeEntries)
         val averages = linkedMapOf<String, Double?>()
         for (k in listOf("tremor", "stiffness", "slowness", "dyskinesia", "freezing", "speech")) averages[k] = points.filter { it.key == k }.map { it.value }.takeIf { it.isNotEmpty() }?.average()
@@ -84,10 +86,11 @@ object ReportLogic {
             val missed = medications.map { adherence(it, entries, from, to, zone, now) }.sumOf { it.missed }
             if (missed > 0) suggestions.add("$missed doses look missed or had long gaps. How should a missed dose be handled?")
         }
-        return Report(name.ifBlank { "Not set" }, from, to, now, isSample(medications, entries, checkIns), medications,
+        return Report(name.ifBlank { "Not set" }, from, to, now, isSample(medications, entries, checkIns, dailyLogs), medications,
             medications.map { adherence(it, entries, from, to, zone, now) }, stateMinutes(checks, start, end), TrendsLogic.episodeStarts(checks, MotorLogic.OFF).size,
             checks.size, checks.map { TrendsLogic.dayOf(it.optLong("at_ms"), zone) }.toSet().size, wearing, intervals.size, offBefore,
-            averages, weeks, notes.take(15), questions, suggestions.take(4))
+            averages, weeks, notes.take(15), questions, suggestions.take(4),
+            protein.size, ProteinLogic.nearDose(protein, levodopa), levodopa.size)
     }
     private fun stateMinutes(checks: List<JSONObject>, start: Long, end: Long) = TrendsLogic.stateMinutes(checks, start, end)
     /** Demo records are tagged source=sample; reports built from them are watermarked SAMPLE. */
@@ -130,8 +133,9 @@ object ReportLogic {
         for (f in feelings) { val at = f.optLong("at_ms"); if (at in start until end) add("feeling", at, mapOf("feeling_score" to RhythmLogic.displayScore(f.optInt("score")), "note" to f.optString("note"), "record_id" to f.optString("id"))) }
         for (d in dailyLogs) {
             val at = d.optLong("start_ms"); if (at !in start until end) continue
-            val extra = listOfNotNull(d.optString("label"), if (d.has("end_ms")) "until " + local(d.getLong("end_ms")) else null, if (d.has("protein_g")) "${d.getInt("protein_g")} g protein" else d.optString("protein").takeIf { it.isNotBlank() })
-            add(d.optString("kind"), at, mapOf("note" to (extra + d.optString("notes")).filter { it.isNotBlank() }.joinToString(" · "), "record_id" to d.optString("id")))
+            val extra = listOfNotNull(d.optString("label").takeIf { it.isNotBlank() }, if (d.has("end_ms")) "until " + local(d.getLong("end_ms")) else null, if (d.has("protein_g")) "${d.getInt("protein_g")} g protein" else d.optString("protein").takeIf { it.isNotBlank() })
+            val kind = if (ProteinLogic.isProtein(d)) "protein_meal" else d.optString("kind")
+            add(kind, at, mapOf("note" to (extra + d.optString("notes")).filter { it.isNotBlank() }.joinToString(" · "), "source" to d.optString("source"), "record_id" to d.optString("id")))
         }
         val sb = StringBuilder("\uFEFF").append(csvHeader.joinToString(",")).append("\r\n")
         for ((_, r) in rows.sortedBy { it.first }) sb.append(r.joinToString(",") { csvCell(it) }).append("\r\n")

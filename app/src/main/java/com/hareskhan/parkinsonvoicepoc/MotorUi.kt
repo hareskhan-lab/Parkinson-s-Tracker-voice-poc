@@ -147,6 +147,7 @@ class MotorCheckInActivity : Activity() {
 class MotorHome(private val a: Activity, private val store: EntryStore, private val refresh: () -> Unit, private val talk: () -> Unit, private val talking: () -> Boolean) {
     var countdown: TextView? = null
     private var undoEntryId: String? = null
+    private var proteinUndoId: String? = null
     data class Due(val profile: JSONObject, val at: Long)
     fun nextDue(now: Long = System.currentTimeMillis()): Due? = store.medications().filter { MotorLogic.rolling(it) > 0 }.mapNotNull { p ->
         val last = store.entries().filter { it.optString("kind") == "medication" && it.optString("profile_id") == p.optString("id") }
@@ -155,6 +156,8 @@ class MotorHome(private val a: Activity, private val store: EntryStore, private 
     }.minByOrNull { it.at }
     fun tick() {
         if (undoEntryId != null && MotorLogic.recentUndoableDose(store.entries()) == null) { refresh(); return }
+        val proteinShown = proteinUndoId
+        if (proteinShown != null && ProteinLogic.recentQuick(store.dailyLogs())?.optString("id") != proteinShown) { refresh(); return }
         val d = nextDue() ?: return; countdown?.text = text(d)
     }
     private fun text(d: Due) = d.profile.optString("medication_name") + " " + MotorLogic.countdown(System.currentTimeMillis(), d.at)
@@ -185,6 +188,7 @@ class MotorHome(private val a: Activity, private val store: EntryStore, private 
             }.apply { contentDescription = "Undo last dose: ${recentDose.optString("medication_name")}" })
             body.addView(undoCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = Look.dp(a, 12) })
         }
+        proteinToggle(body)
         val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(Look.button(a, "I’m OFF now", Look.off, Look.HUGE, 22f) {
             MotorSave.save(a, JSONObject().put("state", MotorLogic.OFF).put("source", "quick")) { refresh() }
@@ -194,6 +198,25 @@ class MotorHome(private val a: Activity, private val store: EntryStore, private 
         body.addView(row)
         body.addView(Look.button(a, "Check in · ON / OFF", Look.panel, 72) { MotorCheckInActivity.open(a) })
         stats(body)
+    }
+    /** One-tap "Ate protein" toggle. Logs an ordinary meal record; for 10 minutes the same button becomes "tap to undo". */
+    private fun proteinToggle(body: LinearLayout) {
+        val recent = ProteinLogic.recentQuick(store.dailyLogs())
+        proteinUndoId = recent?.optString("id")
+        fun lp() = LinearLayout.LayoutParams(-1, Look.dp(a, 72)).apply { bottomMargin = Look.dp(a, 12) }
+        if (recent == null) {
+            body.addView(Look.button(a, "Ate protein", Color.rgb(30, 74, 56), 72, 20f) {
+                try {
+                    val e = store.quickProtein(); refresh()
+                    UndoBar.show(a, "Protein meal logged " + DailyLogic.time(e.getLong("start_ms")).substringAfter(", ")) { store.removeDaily(e.getString("id")); refresh() }
+                } catch (ex: Exception) { Toast.makeText(a, ex.message ?: "Could not log.", Toast.LENGTH_LONG).show() }
+            }.apply { contentDescription = "Ate protein. Logs a protein meal now."; layoutParams = lp() })
+        } else {
+            val at = recent.getLong("start_ms")
+            body.addView(Look.button(a, "✓ Protein logged " + DailyLogic.time(at).substringAfter(", ") + " · tap to undo", Look.on, 72, 18f) {
+                try { store.removeDaily(recent.getString("id")); refresh() } catch (ex: Exception) { Toast.makeText(a, ex.message ?: "Could not undo.", Toast.LENGTH_LONG).show() }
+            }.apply { setTextColor(Color.BLACK); contentDescription = "Protein meal logged. Tap to undo."; layoutParams = lp() })
+        }
     }
     fun taken(p: JSONObject) {
         try {

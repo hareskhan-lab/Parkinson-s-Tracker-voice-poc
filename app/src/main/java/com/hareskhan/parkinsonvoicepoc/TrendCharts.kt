@@ -13,6 +13,7 @@ object TrendCharts {
         TrendsLogic.Metric.TREMOR -> Look.accent; TrendsLogic.Metric.STIFFNESS -> Look.sleep
         TrendsLogic.Metric.SLOWNESS -> Color.rgb(30, 200, 190); TrendsLogic.Metric.DYSKINESIA -> Look.dysk; TrendsLogic.Metric.OFF -> Look.off
     }
+    val PROTEIN = Color.rgb(64, 214, 138)
     fun scaleMax(metric: TrendsLogic.Metric, values: List<Double?>) = if (metric.episodes) maxOf(3.0, kotlin.math.ceil(values.filterNotNull().maxOrNull() ?: 0.0)) else 4.0
     private fun paint(color: Int, size: Float = 0f, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         this.color = color; textSize = size; typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
@@ -50,10 +51,11 @@ object TrendCharts {
     }
 
     /** 24 hourly bars with dose markers (pill dots) under the hours when doses were taken. */
-    fun hours(c: Canvas, r: RectF, values: List<Double?>, doseHours: IntArray, maxY: Double, color: Int, p: Palette, firstHour: Int = 5) {
+    fun hours(c: Canvas, r: RectF, values: List<Double?>, doseHours: IntArray, maxY: Double, color: Int, p: Palette, firstHour: Int = 5, proteinHours: IntArray? = null) {
         val d = p.density; val hoursShown = (firstHour..23).toList()
         val doseBand = p.textSize * 1.5f; val axis = p.textSize * 1.6f
-        val plot = RectF(r.left + p.textSize * 1.6f, r.top + p.textSize * .6f, r.right, r.bottom - axis - doseBand)
+        val proteinBand = if (proteinHours != null) p.textSize * 1.5f else 0f
+        val plot = RectF(r.left + p.textSize * 1.6f, r.top + p.textSize * .6f, r.right, r.bottom - axis - doseBand - proteinBand)
         val grid = paint(p.grid).apply { strokeWidth = maxOf(1f, d) }; val small = paint(p.muted, p.textSize * .85f)
         val steps = if (maxY <= 4.0) maxY.toInt().coerceAtLeast(1) else 2
         for (i in 0..steps) { val y = plot.bottom - plot.height() * i / steps; c.drawLine(plot.left, y, plot.right, y, grid); c.drawText(TrendsLogic.fmt(maxY * i / steps), r.left, y + small.textSize * .35f, small) }
@@ -66,6 +68,13 @@ object TrendCharts {
                 val cy = plot.bottom + doseBand / 2; val rr = minOf(slot * .32f, doseBand * .32f)
                 c.drawRoundRect(RectF(cx - rr, cy - rr * .62f, cx + rr, cy + rr * .62f), rr, rr, dose)
                 if (doseHours[h] > 1) c.drawText(doseHours[h].toString(), cx, cy - rr * .9f, paint(p.dose, p.textSize * .7f, true).apply { textAlign = Paint.Align.CENTER })
+            }
+            if (proteinHours != null && proteinHours[h] > 0) {
+                // Protein meal marker: green diamond in its own band under the dose band; a number shows several meals.
+                val cy = plot.bottom + doseBand + proteinBand / 2; val s = minOf(slot * .34f, proteinBand * .36f)
+                val diamond = Path().apply { moveTo(cx, cy - s); lineTo(cx + s, cy); lineTo(cx, cy + s); lineTo(cx - s, cy); close() }
+                c.drawPath(diamond, paint(PROTEIN))
+                if (proteinHours[h] > 1) c.drawText(proteinHours[h].toString(), cx, cy - s * 1.15f, paint(PROTEIN, p.textSize * .7f, true).apply { textAlign = Paint.Align.CENTER })
             }
             if (h % 3 == 0) c.drawText(when { h == 0 -> "12a"; h < 12 -> "${h}a"; h == 12 -> "12p"; else -> "${h - 12}p" }, cx, r.bottom - axis * .2f, label)
         }

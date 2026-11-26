@@ -117,6 +117,16 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         controls.addView(stopAssistant,LinearLayout.LayoutParams(0,-2,1f).apply{marginStart=dp(6)})
         body.addView(controls);updateAssistantControls()
     }
+    /** One tap: builds the 7-day doctor report on this phone and opens the share sheet. Large targets for tremor. */
+    private fun weeklySummary(){
+        val line=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL}
+        val (from,to)=ReportLogic.rangeFor(7)
+        line.addView(Look.button(a,"Weekly summary (7 days)\nShare PDF with your doctor",Look.accent,88,19f){shareReport(a,store,from,to,pdf=true,csv=false)}
+            .apply{contentDescription="Weekly summary, last 7 days. Makes the doctor report PDF and opens share.";layoutParams=LinearLayout.LayoutParams(0,dp(88),2f).apply{marginEnd=dp(10)}})
+        line.addView(Look.button(a,"CSV",Look.panel,88,19f){shareReport(a,store,from,to,pdf=false,csv=true)}
+            .apply{contentDescription="Weekly CSV of all logs, last 7 days.";layoutParams=LinearLayout.LayoutParams(0,dp(88),1f)})
+        body.addView(line)
+    }
     private fun home(){
         assistantControls()
         val profiles=store.medications();val entries=store.entries();val feelings=store.rhythmEntries()
@@ -133,6 +143,8 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         body.addView(label(if(latest==null)"Your next check-in starts here"else "Last feeling ${RhythmLogic.displayScore(latest.getInt("score"))} · ${DailyLogic.time(latest.getLong("at_ms"))}",16f,muted))
         body.addView(action(if(profiles.isEmpty())"Set up medication"else"Log a dose",true){if(profiles.isEmpty()){screen="Medications";render();catalog()}else chooseDose()})
         gap(16)
+        weeklySummary()
+        gap(8)
         row("Check in now","One tap to record how you feel"){HourlyCheckIns.open(a)}
         row("My daily rhythm","Rotate, zoom and explore dose intervals"){open("My daily rhythm")}
         row("Trends","Your week: symptoms, OFF times and doses"){open("Trends")}

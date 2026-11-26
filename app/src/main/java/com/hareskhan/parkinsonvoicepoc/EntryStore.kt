@@ -155,6 +155,15 @@ class EntryStore(private val context: Context) {
         val rows=JSONArray(dailyLogs().filter{it.optString("id")!=checked.getString("id")}+checked)
         write(copy().put("life_logs",rows))
     }
+    /** One-tap protein marker: an ordinary meal record (kind=meal, protein="Contains protein"), so it appears in Meals, History and exports. */
+    @Synchronized fun quickProtein(at: Long = System.currentTimeMillis()): JSONObject {
+        val e = JSONObject().put("id", UUID.randomUUID().toString()).put("kind", "meal").put("label", ProteinLogic.QUICK_LABEL)
+            .put("start_ms", at).put("protein", ProteinLogic.CONTAINS).put("source", "quick")
+        saveDaily(e)
+        return dailyLogs().first { it.optString("id") == e.getString("id") }
+    }
+    /** Removes one daily-log record by id (used only by Undo of a just-tapped protein marker). */
+    @Synchronized fun removeDaily(id: String) { write(copy().put("life_logs", JSONArray(dailyLogs().filter { it.optString("id") != id }))) }
     @Synchronized fun reminderOptions(id:String,dose:Boolean,meal:String,before:Int=180,after:Int=60,shiftLate:Boolean=false) {
         require(meal in listOf("off","before","after","both"))
         val rows=medications();val p=rows.find{it.getString("id")==id} ?: throw IllegalArgumentException("Medication not found.")

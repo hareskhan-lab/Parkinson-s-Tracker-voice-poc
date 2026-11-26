@@ -13,26 +13,34 @@ object DoctorReportPdf {
     private val ink = Color.rgb(20, 22, 26); private val muted = Color.rgb(96, 102, 110); private val rule = Color.rgb(222, 225, 230)
     private val brand = Color.rgb(36, 92, 196)
 
-    private class Writer(val doc: PdfDocument, val report: ReportLogic.Report, val version: String) {
-        var page: PdfDocument.Page? = null; var y = 0f; var number = 0
-        val c: Canvas get() = page!!.canvas
+    /** Where pages are drawn. Production uses PdfDocument; tests render the very same drawing code to bitmaps. */
+    interface PageSink { fun start(number: Int): Canvas; fun finish() }
+    private class PdfSink(val doc: PdfDocument) : PageSink {
+        var page: PdfDocument.Page? = null
+        override fun start(number: Int): Canvas { page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, number).create()); return page!!.canvas }
+        override fun finish() { page?.let { doc.finishPage(it) }; page = null }
+    }
+
+    private class Writer(val sink: PageSink, val report: ReportLogic.Report, val version: String) {
+        var canvas: Canvas? = null; var y = 0f; var number = 0
+        val c: Canvas get() = canvas!!
         fun paint(size: Float, color: Int = ink, bold: Boolean = false) = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL) }
         fun newPage() {
             finishPage(); number++
-            page = doc.startPage(PdfDocument.PageInfo.Builder(W, H, number).create()); y = M
+            canvas = sink.start(number); y = M
             if (report.sample) watermark()
             val f = paint(7.5f, muted)
             c.drawText("Parkinson’s Tracker $version · self-reported patient log · not a medical record", M, H - 22f, f)
             c.drawText("Page $number", W - M - f.measureText("Page $number"), H - 22f, f)
         }
-        fun finishPage() { page?.let { doc.finishPage(it) }; page = null }
+        fun finishPage() { if (canvas != null) sink.finish(); canvas = null }
         fun watermark() {
             val p = paint(64f, Color.argb(30, 220, 40, 40), true)
             c.save(); c.rotate(-30f, W / 2f, H / 2f); val t = "SAMPLE · DEMO DATA"; c.drawText(t, W / 2f - p.measureText(t) / 2, H / 2f, p); c.restore()
             val band = paint(8.5f, Color.WHITE, true).apply { letterSpacing = .04f }; c.drawRect(0f, 0f, W.toFloat(), 16f, Paint().apply { color = Color.rgb(200, 40, 40) })
             c.drawText("SAMPLE REPORT WITH DEMO DATA — NOT A REAL PATIENT", M, 11.5f, band)
         }
-        fun need(h: Float) { if (page == null || y + h > H - 40f) newPage() }
+        fun need(h: Float) { if (canvas == null || y + h > H - 40f) newPage() }
         fun wrap(text: String, p: Paint, width: Float): List<String> {
             val out = mutableListOf<String>()
             for (para in text.split("\n")) {
@@ -70,8 +78,13 @@ object DoctorReportPdf {
 
     fun write(report: ReportLogic.Report, out: OutputStream, version: String, zone: ZoneId = ZoneId.systemDefault()) {
         val doc = PdfDocument()
-        try {
-            val w = Writer(doc, report, version); w.newPage()
+        try { draw(report, PdfSink(doc), version, zone); doc.writeTo(out) } finally { doc.close() }
+    }
+
+    /** Draws every page of the report into [sink]. */
+    fun draw(report: ReportLogic.Report, sink: PageSink, version: String, zone: ZoneId = ZoneId.systemDefault()) {
+        run {
+            val w = Writer(sink, report, version); w.newPage()
             val df = DateTimeFormatter.ofPattern("MMM d, yyyy"); val tf = DateTimeFormatter.ofPattern("MMM d, h:mm a")
             fun at(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone)
             // Header
@@ -91,7 +104,9 @@ object DoctorReportPdf {
                 "ON with dyskinesia" to if (on + off + dysk == 0L) "—" else "${dysk * 100 / awake}% of observed awake time",
                 "OFF episodes" to "${report.offEpisodes} (${report.checkIns} check-ins on ${report.checkInDays} days)",
                 "Dose → wearing off" to (report.wearingOff.takeIf { it.isNotEmpty() }?.let { "average ${TrendsLogic.hm(it.average().toLong())}, range ${TrendsLogic.hm(it.min())}–${TrendsLogic.hm(it.max())} (${it.size} doses)" } ?: "Not enough data"),
-                "OFF before next dose" to if (report.doseIntervals == 0) "Not enough data" else "${report.offBeforeNext} of ${report.doseIntervals} same-day dose intervals")
+                "OFF before next dose" to if (report.doseIntervals == 0) "Not enough data" else "${report.offBeforeNext} of ${report.doseIntervals} same-day dose intervals",
+                "Protein meals" to if (report.proteinMeals == 0) "None marked in this period (tap “Ate protein” on Home to track)" else "${report.proteinMeals} marked by the patient",
+                "Protein near Crexont" to if (report.proteinMeals == 0) "—" else "Protein meals within 1 h of a Crexont dose: ${report.proteinNearDose} of ${report.proteinMeals}")
             w.table(listOf(140f, W - 2 * M - 140f), listOf("", ""), glance.map { listOf(it.first, it.second) })
 
             // Medications
@@ -161,7 +176,6 @@ object DoctorReportPdf {
                 for (i in 0..2) { w.need(18f); w.y += 16f; w.c.drawLine(M, w.y, W - M, w.y, Paint().apply { color = rule; strokeWidth = .8f }) }
             }
             w.finishPage()
-            doc.writeTo(out)
-        } finally { doc.close() }
+        }
     }
 }
