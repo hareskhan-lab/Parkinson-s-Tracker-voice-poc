@@ -49,7 +49,7 @@ class TrendsUi(private val a: Activity, private val store: EntryStore, private v
         val labels = (0..6).map { start.plusDays(it.toLong()).dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault()) }
         val pal = TrendCharts.dark(a.resources.displayMetrics.density)
         byDay.addView(ChartView(a, "${m.label} by day. " + labels.zip(days).joinToString("; ") { (l, v) -> "$l ${v?.let { TrendsLogic.fmt(it) } ?: "no data"}" }) { c, r ->
-            TrendCharts.bars(c, r, labels, days, prev, maxY, TrendCharts.color(m), pal, proteinHours = proteinHours)
+            TrendCharts.bars(c, r, labels, days, prev, maxY, TrendCharts.color(m), pal)
         }, LinearLayout.LayoutParams(-1, dp(230)).apply { topMargin = dp(8) })
         byDay.addView(legend(TrendCharts.color(m) to "This week", pal.ghost to "Week before"))
         body.addView(byDay, lp(16))
@@ -73,7 +73,7 @@ class TrendsUi(private val a: Activity, private val store: EntryStore, private v
         hours.addView(Look.label(a, "TIME OF DAY VS DOSES", 12f, Look.muted, true).apply { letterSpacing = .14f })
         hours.addView(Look.label(a, if (m.episodes) "When ${m.label.lowercase()} started this week" else "Average ${m.label.lowercase()} by hour this week", 15f, Look.muted))
         hours.addView(ChartView(a, "${m.label} by hour of day, with dose and protein meal times. Protein meals at " + proteinHours.withIndex().filter { it.value > 0 }.joinToString { "${it.index}:00" } + ". Doses at " + doseHours.withIndex().filter { it.value > 0 }.joinToString { "${it.index}:00" }) { c, r ->
-            TrendCharts.hours(c, r, hourly, doseHours, TrendCharts.scaleMax(m, hourly), TrendCharts.color(m), pal)
+            TrendCharts.hours(c, r, hourly, doseHours, TrendCharts.scaleMax(m, hourly), TrendCharts.color(m), pal, proteinHours = proteinHours)
         }, LinearLayout.LayoutParams(-1, dp(220)).apply { topMargin = dp(8) })
         hours.addView(legend(TrendCharts.color(m) to m.label, pal.dose to "Dose taken", TrendCharts.PROTEIN to "Ate protein"))
         val nearWeek = ProteinLogic.nearDose(proteinTimes, doses); val weekProtein = proteinHours.sum()
