@@ -65,8 +65,8 @@ class ProteinScreenshotTest {
     private fun save(b: Bitmap, name: String) { File(dir!!, name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
 
     private fun setup(): Pair<Activity, EntryStore> {
+        FakeAndroidKeyStore.install()
         val a = Robolectric.buildActivity(Activity::class.java).setup().get()
-        a.window.decorView.let { }
         val store = EntryStore.shared(a); store.importSampleForPreview(demo(System.currentTimeMillis()))
         return a to store
     }
