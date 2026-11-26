@@ -51,7 +51,7 @@ class TrendsUi(private val a: Activity, private val store: EntryStore, private v
         byDay.addView(ChartView(a, "${m.label} by day. " + labels.zip(days).joinToString("; ") { (l, v) -> "$l ${v?.let { TrendsLogic.fmt(it) } ?: "no data"}" }) { c, r ->
             TrendCharts.bars(c, r, labels, days, prev, maxY, TrendCharts.color(m), pal)
         }, LinearLayout.LayoutParams(-1, dp(230)).apply { topMargin = dp(8) })
-        byDay.addView(legend(TrendCharts.color(m), "This week", pal.ghost, "Week before"))
+        byDay.addView(legend(TrendCharts.color(m) to "This week", pal.ghost to "Week before"))
         body.addView(byDay, lp(16))
 
         // Week-over-week summary.
@@ -68,13 +68,16 @@ class TrendsUi(private val a: Activity, private val store: EntryStore, private v
 
         // Hour of day vs dose times.
         val hourly = TrendsLogic.hourly(m, start, end, checks, entries); val doseHours = TrendsLogic.doseHours(doses, start, end)
+        val proteinTimes = ProteinLogic.timesIn(store.dailyLogs(), start, end); val proteinHours = ProteinLogic.hours(proteinTimes, start, end)
         val hours = card()
         hours.addView(Look.label(a, "TIME OF DAY VS DOSES", 12f, Look.muted, true).apply { letterSpacing = .14f })
         hours.addView(Look.label(a, if (m.episodes) "When ${m.label.lowercase()} started this week" else "Average ${m.label.lowercase()} by hour this week", 15f, Look.muted))
-        hours.addView(ChartView(a, "${m.label} by hour of day, with dose times. Doses at " + doseHours.withIndex().filter { it.value > 0 }.joinToString { "${it.index}:00" }) { c, r ->
-            TrendCharts.hours(c, r, hourly, doseHours, TrendCharts.scaleMax(m, hourly), TrendCharts.color(m), pal)
-        }, LinearLayout.LayoutParams(-1, dp(200)).apply { topMargin = dp(8) })
-        hours.addView(legend(TrendCharts.color(m), m.label, pal.dose, "Dose taken (number = several)"))
+        hours.addView(ChartView(a, "${m.label} by hour of day, with dose and protein meal times. Protein meals at " + proteinHours.withIndex().filter { it.value > 0 }.joinToString { "${it.index}:00" } + ". Doses at " + doseHours.withIndex().filter { it.value > 0 }.joinToString { "${it.index}:00" }) { c, r ->
+            TrendCharts.hours(c, r, hourly, doseHours, TrendCharts.scaleMax(m, hourly), TrendCharts.color(m), pal, proteinHours = proteinHours)
+        }, LinearLayout.LayoutParams(-1, dp(220)).apply { topMargin = dp(8) })
+        hours.addView(legend(TrendCharts.color(m) to m.label, pal.dose to "Dose", TrendCharts.PROTEIN to "Protein"))
+        val nearWeek = ProteinLogic.nearDose(proteinTimes, doses); val weekProtein = proteinHours.sum()
+        hours.addView(Look.label(a, if (weekProtein == 0) "No protein meals marked this week. Tap “Ate protein” on Home." else "Protein meals this week: $weekProtein · within 1 h of a dose: $nearWeek", 15f, if (weekProtein == 0) Look.muted else Look.white).apply { setPadding(0, dp(8), 0, 0) })
         body.addView(hours, lp())
 
         // Wearing-off for the week.
@@ -94,11 +97,11 @@ class TrendsUi(private val a: Activity, private val store: EntryStore, private v
         body.addView(Look.label(a, "Trends come from your own check-ins and voice logs on this phone. They are not a diagnosis.", 13f, Look.muted).apply { setPadding(0, dp(12), 0, 0) })
     }
 
-    private fun legend(c1: Int, l1: String, c2: Int, l2: String) = LinearLayout(a).apply {
+    private fun legend(vararg items: Pair<Int, String>) = LinearLayout(a).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, 0)
-        for ((c, l) in listOf(c1 to l1, c2 to l2)) {
+        for ((c, l) in items) {
             addView(android.view.View(a).apply { background = Look.shape(a, c, 4) }, LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginEnd = dp(6) })
-            addView(Look.label(a, l, 14f, Look.muted), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(18) })
+            addView(Look.label(a, l, 13f, Look.muted), LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(12) })
         }
     }
 
