@@ -21,7 +21,7 @@ import java.time.*
  * Every record is tagged source=sample and every image carries a DEMO banner.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], packageName = "com.hareskhan.parkinsonvoicepoc.preview")
+@Config(sdk = [34], qualifiers = "w411dp-h2400dp-xxhdpi", packageName = "com.hareskhan.parkinsonvoicepoc.preview")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ProteinScreenshotTest {
     private val dir get() = System.getenv("SHOT_DIR")?.let { File(it).apply { mkdirs() } }
@@ -49,6 +49,9 @@ class ProteinScreenshotTest {
             for (h in listOf(7.3, 12.9, 18.2)) { val t = at(day, h); if (t < now - 60_000L) meals.put(JSONObject().put("id", "sample-meal-${n++}").put("kind", "meal").put("label", "Protein meal")
                 .put("start_ms", t).put("protein", ProteinLogic.CONTAINS).put("source", "sample")) }
         }
+        val recent = now - 130 * 60_000L // a Crexont dose ~2 h ago so the Next dose card shows
+        entries.put(JSONObject().put("id", "sample-dose-recent").put("kind", "medication").put("profile_id", "sample-crexont").put("medication_name", "Crexont")
+            .put("strength", "52.5 mg / 210 mg").put("dose_amount", "2 capsules").put("taken_at_ms", recent).put("time", "").put("source", "sample").put("confirmed_at", recent))
         return JSONObject().put("name", "SAMPLE Demo Patient (not real data)").put("medications", JSONArray(listOf(cx))).put("entries", entries).put(MotorLogic.KEY, checks).put("life_logs", meals)
     }
 
@@ -77,15 +80,15 @@ class ProteinScreenshotTest {
     @Test fun homeWithBothControls() {
         assumeTrue(dir != null)
         val (a, store) = setup(); val ui = tracker(a, store, "Home")
-        draw(a, 1080, 3300, "0.32-home-both-controls-DEMO.png")
+        draw(a, 1080, 5400, "0.32-home-both-controls-DEMO.png")
         // After one tap on "Ate protein": same button becomes "Protein logged · tap to undo".
         store.quickProtein(); ui.render()
-        draw(a, 1080, 3300, "0.32-home-protein-logged-undo-DEMO.png")
+        draw(a, 1080, 5400, "0.32-home-protein-logged-undo-DEMO.png")
     }
     @Test fun trendsShowsProteinMarkers() {
         assumeTrue(dir != null)
         val (a, store) = setup(); tracker(a, store, "Trends")
-        draw(a, 1080, 3600, "0.32-trends-protein-markers-DEMO.png")
+        draw(a, 1080, 6200, "0.32-trends-protein-markers-DEMO.png")
     }
     @Test fun pdfProteinSection() {
         assumeTrue(dir != null)

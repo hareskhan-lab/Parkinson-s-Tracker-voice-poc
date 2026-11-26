@@ -75,7 +75,7 @@ class TrendsUi(private val a: Activity, private val store: EntryStore, private v
         hours.addView(ChartView(a, "${m.label} by hour of day, with dose and protein meal times. Protein meals at " + proteinHours.withIndex().filter { it.value > 0 }.joinToString { "${it.index}:00" } + ". Doses at " + doseHours.withIndex().filter { it.value > 0 }.joinToString { "${it.index}:00" }) { c, r ->
             TrendCharts.hours(c, r, hourly, doseHours, TrendCharts.scaleMax(m, hourly), TrendCharts.color(m), pal, proteinHours = proteinHours)
         }, LinearLayout.LayoutParams(-1, dp(220)).apply { topMargin = dp(8) })
-        hours.addView(legend(TrendCharts.color(m) to m.label, pal.dose to "Dose taken", TrendCharts.PROTEIN to "Ate protein"))
+        hours.addView(legend(TrendCharts.color(m) to m.label, pal.dose to "Dose", TrendCharts.PROTEIN to "Protein"))
         val nearWeek = ProteinLogic.nearDose(proteinTimes, doses); val weekProtein = proteinHours.sum()
         hours.addView(Look.label(a, if (weekProtein == 0) "No protein meals marked this week. Tap “Ate protein” on Home." else "Protein meals this week: $weekProtein · within 1 h of a dose: $nearWeek", 15f, if (weekProtein == 0) Look.muted else Look.white).apply { setPadding(0, dp(8), 0, 0) })
         body.addView(hours, lp())
