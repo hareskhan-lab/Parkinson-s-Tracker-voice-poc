@@ -126,7 +126,7 @@ class RhythmGraph(
             };paint.style=Paint.Style.FILL
         }
         visible.sortedBy{point(it.getLong("at_ms"),it.getDouble("score")).depth}.forEach{e->
-            val p=point(e.getLong("at_ms"),e.getDouble("score"));val base=point(e.getLong("at_ms"))
+            val p=point(e.getLong("at_ms"),e.getDouble("score"))
             sphere(c,p,5.2f,color(e.getDouble("score")))
         }
         wall(c,true)

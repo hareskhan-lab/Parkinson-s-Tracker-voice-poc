@@ -1,0 +1,22 @@
+build:
+  maxIssues: 0
+
+style:
+  active: true
+  UnusedPrivateProperty:
+    active: true
+  UnusedPrivateMember:
+    active: true
+  UnusedParameter:
+    active: false
+
+potential-bugs:
+  active: true
+  UnreachableCode:
+    active: true
+
+formatting:
+  active: true
+  android: true
+  NoUnusedImports:
+    active: true

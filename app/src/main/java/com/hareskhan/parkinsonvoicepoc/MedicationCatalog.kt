@@ -1,6 +1,5 @@
 package com.hareskhan.parkinsonvoicepoc
 
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** Reference names only: the user confirms their product, strength, amount and schedule. */
@@ -31,8 +30,7 @@ object MedicationCatalog {
     fun all(): List<JSONObject> = names.map { (name, generic) -> MedicationStrengths.attach(JSONObject()
         .put("catalog_id", name.lowercase().replace(" ", "-"))
         .put("medication_name", name).put("generic_name", generic)
-        .put("source_url", if (name == "Crexont") crexontSource else source)
-        .put("strength_options", if (name == "Crexont") JSONArray(listOf("35 / 140 mg", "52.5 / 210 mg", "70 / 280 mg", "87.5 / 350 mg")) else JSONArray())) }
+        .put("source_url", if (name == "Crexont") crexontSource else source)) }
     fun get(id: String) = all().find { it.optString("catalog_id") == id }
     fun search(query: String): List<JSONObject> {
         val q = query.trim().lowercase()

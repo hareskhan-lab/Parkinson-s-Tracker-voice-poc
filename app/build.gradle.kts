@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("io.gitlab.arturbosch.detekt")
 }
 android {
     namespace = "com.hareskhan.parkinsonvoicepoc"
@@ -64,7 +65,38 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("org.json:json:20240303")
+    detektPlugins("io.gitlab.arturbosch.detekt:detekt-formatting:1.23.7")
 }
+
+detekt {
+    buildUponDefaultConfig = false
+    allRules = false
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    source.setFrom("src/main/java", "src/test/java")
+}
+
+val verifyNoUnusedAssets by tasks.registering {
+    val assetFiles = fileTree("src/main/assets")
+    val mainSources = fileTree("src/main") {
+        exclude("assets/**")
+        include("**/*.kt", "**/*.java", "**/*.xml")
+    }
+    inputs.files(assetFiles, mainSources)
+    doLast {
+        val haystack = mainSources.files.joinToString("\n") { it.readText() }
+        val unused = assetFiles.files.sorted().mapNotNull { asset ->
+            val rel = asset.relativeTo(file("src/main/assets")).invariantSeparatorsPath
+            if (haystack.contains(rel)) null
+            else "src/main/assets/$rel: Unreferenced asset is packaged into the APK; delete it or reference it in src/main."
+        }
+        if (unused.isNotEmpty()) {
+            throw GradleException("Unused Android assets found:\n" + unused.joinToString("\n"))
+        }
+    }
+}
+
+tasks.named("check") { dependsOn("detekt", verifyNoUnusedAssets) }
+tasks.withType<Test>().configureEach { dependsOn("detekt", verifyNoUnusedAssets) }
 
 
 

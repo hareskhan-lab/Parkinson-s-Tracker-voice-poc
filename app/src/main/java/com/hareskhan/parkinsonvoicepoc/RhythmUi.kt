@@ -2,18 +2,13 @@ package com.hareskhan.parkinsonvoicepoc
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.Context
 import android.graphics.*
-import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
-import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.*
 import org.json.JSONObject
 import java.time.*
 import java.time.format.DateTimeFormatter
 import java.util.UUID
-import kotlin.math.*
 
 /** Native offline canvas: horizontal gestures rotate, vertical gestures record at the current time. */
 class RhythmUi(private val a: Activity, private val store: EntryStore) {

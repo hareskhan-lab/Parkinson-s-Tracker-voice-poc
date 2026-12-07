@@ -218,21 +218,20 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
             body.addView(action("Continue guided setup",true){startSetup()})
             return
         }
-        val info=label("",15f,Color.rgb(128,207,188));body.addView(info);val saveButton=action(if(setup)"Save medication"else"Save entry",true){save(d)}
+        val info=label("",15f,Color.rgb(128,207,188));body.addView(info);val saveButton=action("Save entry",true){save(d)}
         fun ready(){val m=missing(d);info.text=if(m.isEmpty())"Ready for your review"else"Still needed: "+m.joinToString(", "){fieldName(it)};saveButton.isEnabled=m.isEmpty();saveButton.alpha=if(saveButton.isEnabled)1f else .4f};ready()
         val linked=d.optString("profile_id").isNotBlank()
-        if(!setup&&d.optString("kind")=="medication"&&linked){gap(14);body.addView(label(d.optString("medication_name"),24f,bold=true));body.addView(label(d.optString("strength"),16f,muted))}
-        if(!setup)body.addView(action("Use current time"){d.put("time",ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z"))).put("taken_at_ms",System.currentTimeMillis());store.updateDraft(d);render()})
+        if(d.optString("kind")=="medication"&&linked){gap(14);body.addView(label(d.optString("medication_name"),24f,bold=true));body.addView(label(d.optString("strength"),16f,muted))}
+        body.addView(action("Use current time"){d.put("time",ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z"))).put("taken_at_ms",System.currentTimeMillis());store.updateDraft(d);render()})
         if(d.optString("kind")=="medication"){
             if(DailyLogic.actualTime(d)==null)body.addView(label("Taken time: "+d.optString("time").ifBlank{"Choose a time or use current time"},15f,muted))
             DateTimeControls.add(a,body,"Dose",DailyLogic.actualTime(d)?:System.currentTimeMillis()){ms->
                 d.put("taken_at_ms",ms).put("time",java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm z")));store.updateDraft(d);render()
             }
         }
-        val keys=if(setup)MedicationLogic.profileFields.keys.toList()else if(d.optString("kind")=="symptom")listOf("symptoms","time","severity","notes")else if(linked)listOf("dose_amount","time","notes")else listOf("medication_name","dose","time","notes")
-        for(k in keys.filterNot{it=="time" && d.optString("kind")=="medication"}){gap(12);body.addView(label(fieldName(k),13f,muted));val f=input(if(k=="schedule")"08:00, 14:00, 20:00 (optional)"else"Not provided",d.optString(k)).apply{contentDescription=fieldName(k)}
+        val keys=if(d.optString("kind")=="symptom")listOf("symptoms","time","severity","notes")else if(linked)listOf("dose_amount","time","notes")else listOf("medication_name","dose","time","notes")
+        for(k in keys.filterNot{it=="time" && d.optString("kind")=="medication"}){gap(12);body.addView(label(fieldName(k),13f,muted));val f=input("Not provided",d.optString(k)).apply{contentDescription=fieldName(k)}
             f.addTextChangedListener(watch{d.put(k,f.text.toString().take(2000));if(k=="time")d.remove("taken_at_ms");if(k=="dose_amount")d.put("dose",d.optString("dose_amount")+" • "+d.optString("strength"));try{store.updateDraft(d)}catch(_:Exception){status.text="Draft changes could not be kept"};ready()});body.addView(f)}
-        if(setup){gap(12);body.addView(label("Strength is the amount in one capsule/tablet. Amount each time is how many you take. Planned times are optional; reminder notifications are not enabled.",13f,muted))}
         body.addView(saveButton);body.addView(action("Discard this draft"){AlertDialog.Builder(a).setTitle("Discard this draft?").setMessage("Saved history and other unfinished drafts will be kept.").setPositiveButton("Discard"){_,_->store.discardDraft();render()}.setNegativeButton("Keep",null).show()})
     }
     fun error(message:String?){AlertDialog.Builder(a).setTitle("Please review").setMessage(message?:"The action could not be completed. Your records are kept.").setPositiveButton("OK",null).show()}
