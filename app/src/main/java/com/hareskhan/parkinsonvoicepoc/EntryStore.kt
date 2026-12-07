@@ -16,13 +16,18 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /** Encrypted, atomic, device-local records. Missing files are new stores; corrupt files are errors. */
-class EntryStore(private val context: Context) {
+class EntryStore private constructor(private val context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "tracker-records.enc"))
     private val alias = "parkinson_tracker_records"
     private var data: JSONObject = read()
     companion object {
         @Volatile private var sharedStore:EntryStore?=null
-        @Synchronized fun shared(context:Context):EntryStore = sharedStore ?: EntryStore(context.applicationContext).also{sharedStore=it}
+        @Synchronized fun shared(context:Context):EntryStore {
+            val app = context.applicationContext ?: context
+            val existing = sharedStore
+            if (existing != null && existing.context === app) return existing
+            return EntryStore(app).also { sharedStore = it }
+        }
 
         val fields = linkedMapOf("medication_name" to "Medication name", "dose" to "Dose as reported", "strength" to "Strength", "dose_amount" to "Amount taken",
             "time" to "Date and time", "frequency" to "Frequency as reported",

@@ -46,7 +46,7 @@ class RhythmGraphTest{
     }
     @Test fun homeAssistantControlsStartStopAndGuardDuplicateTaps(){
         val a=Robolectric.buildActivity(Activity::class.java).setup().get();var running=false;var starts=0;var stops=0
-        val ui=TrackerUi(a,EntryStore(a),{starts++;running=true},{stops++;running=false},{running},{},{},homeTalk={starts++;running=true})
+        val ui=TrackerUi(a,EntryStore.shared(a),{starts++;running=true},{stops++;running=false},{running},{},{},homeTalk={starts++;running=true})
         fun all(v:View):List<View> = listOf(v)+(if(v is ViewGroup)(0 until v.childCount).flatMap{all(v.getChildAt(it))}else emptyList())
         fun button(title:String)=all(a.window.decorView).filterIsInstance<android.widget.Button>().single{it.text.toString()==title}
         assertTrue(button("Start assistant").isEnabled);assertFalse(button("Stop assistant").isEnabled)
@@ -101,7 +101,7 @@ class RhythmGraphTest{
         render(RhythmGraph(a,day,entries,doses,focused),"cylinder-dose-5-to-6")
     }
     @Test fun pastDayAndWindowSurviveScreenRecreation(){
-        val a=Robolectric.buildActivity(Activity::class.java).setup().get();val store=EntryStore(a)
+        val a=Robolectric.buildActivity(Activity::class.java).setup().get();val store=EntryStore.shared(a)
         val day=LocalDate.now().minusDays(1);val full=RhythmWindow.day(day);val focus=full.zoom(4.0,full)
         val original=android.os.Bundle().apply{putString("rhythm_day",day.toString());putLong("rhythm_start",focus.start);putLong("rhythm_end",focus.end);putDouble("rhythm_yaw",1.25)}
         val first=RhythmUi(a,store);first.restoreState(original);val saved=android.os.Bundle();first.saveState(saved)
@@ -113,7 +113,7 @@ class RhythmGraphTest{
     @Test fun teslaMenuAndSeparatedSectionsRenderWithoutBottomBar(){
         RuntimeEnvironment.setQualifiers("w411dp-h914dp-420dpi")
         val a=Robolectric.buildActivity(Activity::class.java).setup().get()
-        val store=EntryStore(a)
+        val store=EntryStore.shared(a)
         val ui=TrackerUi(a,store,{},{},{false},{},{})
         fun all(v:View):List<View> = listOf(v)+(if(v is ViewGroup)(0 until v.childCount).flatMap{all(v.getChildAt(it))}else emptyList())
         render(a.window.decorView,"tesla-home",1080,2400)
