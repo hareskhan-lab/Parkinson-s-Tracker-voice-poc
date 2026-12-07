@@ -32,15 +32,13 @@ class RhythmDeclutterTest {
             val g=RhythmGraph(a,day,entries,doses,initialYaw=1.3,save={_,_->writes++},dose={_,_->tapped++})
             val h=if(w==1080)1050 else 1400;g.layout(0,0,w,h)
             val image=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);g.draw(Canvas(image));val dir=File("build/testscreenshots").apply{mkdirs()};File(dir,"declutter-pills-$w.png").outputStream().use{image.compress(Bitmap.CompressFormat.PNG,100,it)}
-            val f=RhythmGraph::class.java.getDeclaredField("hits").apply{isAccessible=true}
-            @Suppress("UNCHECKED_CAST") val hits=f.get(g) as List<Triple<PointF,Long,JSONObject>>
+            val hits=g.doseHitCenters()
             assertEquals(3,hits.size)
-            val scale=minOf(w/640f,h/560f);val dx=(w-640*scale)/2;val dy=(h-560*scale)/2;val p=hits.first().first
+            val scale=minOf(w/640f,h/560f);val dx=(w-640*scale)/2;val dy=(h-560*scale)/2;val p=hits.first()
             fun event(action:Int){val e=MotionEvent.obtain(100,120,action,dx+p.x*scale,dy+p.y*scale,0);g.onTouchEvent(e);e.recycle()}
             event(MotionEvent.ACTION_DOWN);event(MotionEvent.ACTION_UP);assertEquals(1,tapped);assertEquals(0,writes)
-            val labelField=RhythmGraph::class.java.getDeclaredField("doseLabels").apply{isAccessible=true}
-            @Suppress("UNCHECKED_CAST") val labels=labelField.get(g) as List<Triple<RectF,Long,JSONObject>>
-            val timeBox=labels.first{it.first.width()>it.first.height()}.first
+            val labels=g.doseLabelBounds()
+            val timeBox=labels.first{it.width()>it.height()}
             for(action in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP)){
                 val e=MotionEvent.obtain(100,120,action,dx+timeBox.centerX()*scale,dy+timeBox.centerY()*scale,0);g.onTouchEvent(e);e.recycle()
             }

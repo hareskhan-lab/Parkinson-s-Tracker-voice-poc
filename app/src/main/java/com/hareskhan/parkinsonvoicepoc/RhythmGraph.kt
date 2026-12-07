@@ -32,6 +32,8 @@ class RhythmGraph(
     private val hits=mutableListOf<Triple<PointF,Long,JSONObject>>()
     private val doseLabels=mutableListOf<Triple<RectF,Long,JSONObject>>()
     private val axisLabels=mutableListOf<RectF>()
+    internal fun doseHitCenters():List<PointF> = hits.map{PointF(it.first.x,it.first.y)}
+    internal fun doseLabelBounds():List<RectF> = doseLabels.map{RectF(it.first)}
     private val ticker=object:Runnable{override fun run(){invalidate();postDelayed(this,30000)}}
     private val scaleGesture=ScaleGestureDetector(context,object:ScaleGestureDetector.SimpleOnScaleGestureListener(){
         override fun onScaleBegin(detector:ScaleGestureDetector):Boolean{multi=true;abandoned=true;pending=null;return true}
