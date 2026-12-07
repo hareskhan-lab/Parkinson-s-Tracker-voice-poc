@@ -39,7 +39,7 @@ object ReminderEngine {
         for(k in old)manager(c).cancel(pi(c,k))
         val scheduled=mutableSetOf<String>()
         if(exact(c)&&allowed(c)){
-            val store=try{EntryStore(c)}catch(_:Exception){return}
+            val store=try{EntryStore.shared(c)}catch(_:Exception){return}
             val now=ZonedDateTime.now();val ms=System.currentTimeMillis()
             val events=ReminderPlan.events(store.medications(),store.entries(),now)
             val valid=events.map{it.key}.toSet()
@@ -86,7 +86,7 @@ object ReminderEngine {
         if(key=="test"){
             check(schedule(c,key,at)){ "Could not schedule the test reminder." }
         }else{
-            val store=EntryStore(c)
+            val store=EntryStore.shared(c)
             val e=ReminderPlan.events(store.medications(),store.entries(),ZonedDateTime.now()).find{it.key==key}
             check(e!=null && e.at==base){ "This reminder changed or was completed. Open the tracker to review it." }
             check(schedule(c,key,at)){ "Could not schedule the reminder." }
@@ -106,7 +106,7 @@ object ReminderEngine {
             if(i.action=="snooze"){nm.cancel(key,1);if(exact(c))schedule(c,key,System.currentTimeMillis()+600000)}else test(c)
             return
         }
-        val store=EntryStore(c);val e=ReminderPlan.events(store.medications(),store.entries(),ZonedDateTime.now()).find{it.key==key}
+        val store=EntryStore.shared(c);val e=ReminderPlan.events(store.medications(),store.entries(),ZonedDateTime.now()).find{it.key==key}
         if(i.action=="snooze"){
             nm.cancel(key,1)
             if(e!=null&&exact(c)){val at=System.currentTimeMillis()+600000; prefs(c).edit().putLong("snooze:$key",at).putLong("snooze_base:$key",e.at).apply();rebuild(c)}
