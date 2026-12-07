@@ -66,6 +66,43 @@ dependencies {
     testImplementation("org.json:json:20240303")
 }
 
+val verifyNoReflectionOrUncheckedSuppress by tasks.registering {
+    val sourceFiles = fileTree("src") { include("**/*.kt") }
+    inputs.files(sourceFiles)
+    doLast {
+        val rules = listOf(
+            Regex("""@Suppress\s*\([^)]*"UNCHECKED_CAST"""") to
+                "Remove @Suppress(\"UNCHECKED_CAST\") and expose a typed internal property/method instead.",
+            Regex("""\bgetDeclared(?:Field|Method)\s*\(""") to
+                "Remove reflection on private members and expose a typed internal property/method instead.",
+            Regex("""\bisAccessible\s*=\s*true\b""") to
+                "Remove reflective accessibility override (isAccessible = true) and expose a typed internal property/method instead."
+        )
+        val violations = mutableListOf<String>()
+        sourceFiles.files.sorted().forEach { file ->
+            val rel = file.relativeTo(projectDir).path
+            file.readLines().forEachIndexed { idx, line ->
+                val trimmed = line.trimStart()
+                if (trimmed.startsWith("//") || trimmed.startsWith("*")) return@forEachIndexed
+                for ((pattern, fix) in rules) {
+                    if (pattern.containsMatchIn(line)) {
+                        violations.add("$rel:${idx + 1}: $fix")
+                    }
+                }
+            }
+        }
+        if (violations.isNotEmpty()) {
+            throw GradleException(
+                "Forbidden unchecked-cast suppression or private-member reflection found:\n" +
+                    violations.joinToString("\n")
+            )
+        }
+    }
+}
+
+tasks.named("check") { dependsOn(verifyNoReflectionOrUncheckedSuppress) }
+tasks.withType<Test>().configureEach { dependsOn(verifyNoReflectionOrUncheckedSuppress) }
+
 
 
 
