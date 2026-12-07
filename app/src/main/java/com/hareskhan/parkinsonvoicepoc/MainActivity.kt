@@ -1,17 +1,10 @@
 package com.hareskhan.parkinsonvoicepoc
 
 import android.Manifest
-import android.media.AudioRecord
-import android.media.MediaRecorder
-import android.media.AudioFormat
-import android.os.Process
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.webkit.*
-import android.webkit.JavascriptInterface
 import android.widget.*
-import android.view.ViewGroup
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -19,15 +12,12 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import android.util.Base64
-import android.view.View
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import android.text.Editable
-import android.text.TextWatcher
 import org.json.JSONArray
 
 class MainActivity : Activity() {

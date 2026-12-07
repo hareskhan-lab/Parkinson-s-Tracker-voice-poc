@@ -42,7 +42,6 @@ object ReminderEngine {
             val store=try{EntryStore(c)}catch(_:Exception){return}
             val now=ZonedDateTime.now();val ms=System.currentTimeMillis()
             val events=ReminderPlan.events(store.medications(),store.entries(),now)
-            val valid=events.map{it.key}.toSet()
             val edit=pref.edit()
             for((k,_)in pref.all)if(k.startsWith("snooze:")){
                 val eventKey=k.removePrefix("snooze:");val event=events.find{it.key==eventKey}

@@ -12,10 +12,7 @@ import java.net.URL
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
-/**
- * Audio-only native WebRTC. Every peer operation and teardown runs on one worker;
- * WebView is used for displaying text only and never owns microphone capture.
- */
+/** Audio-only native WebRTC; every peer operation and teardown runs on one worker thread. */
 class NativeVoiceSession(
     private val context: Context,
     private val onStatus: (String) -> Unit,
@@ -39,7 +36,6 @@ class NativeVoiceSession(
     private var greeted = false
     private var opening = ""
     private val completedCalls = mutableSetOf<String>()
-    private var pendingToolOutput = false
 
     private fun queue(task: () -> Unit) {
         if (!disposed) {
@@ -54,7 +50,6 @@ class NativeVoiceSession(
             closeAudio()
             opening = purpose
             completedCalls.clear()
-            pendingToolOutput = false
             try {
                 PeerConnectionFactory.initialize(
                     PeerConnectionFactory.InitializationOptions.builder(context)

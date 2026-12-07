@@ -9,10 +9,9 @@ import android.net.Uri
 import android.view.ViewGroup
 import android.widget.*
 import org.json.JSONObject
-import java.time.*
 
 class DailyUi(private val a:Activity,private val store:EntryStore,private val redraw:()->Unit){
-    private val white=Color.rgb(245,246,247);private val muted=Color.rgb(157,163,170)
+    private val white=Color.rgb(245,246,247)
     private fun text(s:String,size:Float=17f)=TextView(a).apply{text=s;textSize=size;setTextColor(white);setPadding(12,12,12,12)}
     private fun button(s:String,f:()->Unit)=Button(a).apply{
         val density=a.resources.displayMetrics.density
@@ -73,7 +72,6 @@ class DailyUi(private val a:Activity,private val store:EntryStore,private val re
         d.setOnShowListener{d.getButton(-1).setOnClickListener{try{store.saveDaily(e);d.dismiss();redraw()}catch(ex:Exception){error(ex)}}};render();d.show()
     }
     fun pickTime(ms:Long,chosen:(Long)->Unit)=DateTimeControls.pickTime(a,ms,chosen)
-    fun pickDate(ms:Long,chosen:(Long)->Unit)=DateTimeControls.pickDate(a,ms,chosen)
     fun reminders(){
         val body=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(20,12,20,12)}
         val d=AlertDialog.Builder(a).setTitle("Reminders").setView(ScrollView(a).apply{addView(body)}).setPositiveButton("Done",null).create()
