@@ -154,3 +154,13 @@ use whole displayed numbers. Existing stored scores retain their precision:
 +55 displays as +5.5. Correcting only an old entry's timestamp preserves its
 original score. Internal storage remains on the original scale for compatibility.
 Application ID and persistent signing identity stay unchanged; install as Update.
+
+## Tremor-friendly tap and accessibility polish — Android 0.33
+
+Home, check-in, voice confirm, Trends and the doctor report keep the same
+encrypted records. Primary logging controls stay at least 64 dp, grow with large
+type instead of clipping, show a press ripple and a short haptic, and ignore a
+tremor bounce so a shaky second tap cannot double-log Taken, OFF, protein, or
+immediately undo the meal that was just saved. Unfolded / wide screens keep a
+readable content column. TalkBack labels cover the main logging buttons, charts,
+stats and the voice confirm card. Version 0.33 / versionCode 33. Preview only.

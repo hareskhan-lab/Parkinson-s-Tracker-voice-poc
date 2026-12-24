@@ -17,7 +17,7 @@ import java.io.File
 import java.time.*
 
 /**
- * Renders DEMO-data screenshots of the 0.32 screens to the folder in env SHOT_DIR. Skipped when SHOT_DIR is unset (e.g. CI).
+ * Renders DEMO-data screenshots of the 0.33 screens to the folder in env SHOT_DIR. Skipped when SHOT_DIR is unset (e.g. CI).
  * Every record is tagged source=sample and every image carries a DEMO banner.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -78,20 +78,23 @@ class ProteinScreenshotTest {
     }
 
     @Test fun homeWithBothControls() {
-        assumeTrue(dir != null)
+        assumeTrue(dir != null && BuildConfig.DEBUG)
         val (a, store) = setup(); val ui = tracker(a, store, "Home")
-        draw(a, 1080, 5400, "0.32-home-both-controls-DEMO.png")
+        draw(a, 1080, 5400, "0.33-home-both-controls-DEMO.png")
+        draw(a, 1768, 2208, "0.33-home-unfolded-DEMO.png")
         // After one tap on "Ate protein": same button becomes "Protein logged · tap to undo".
         store.quickProtein(); ui.render()
-        draw(a, 1080, 5400, "0.32-home-protein-logged-undo-DEMO.png")
+        draw(a, 1080, 5400, "0.33-home-protein-logged-undo-DEMO.png")
     }
     @Test fun trendsShowsProteinMarkers() {
-        assumeTrue(dir != null)
+        assumeTrue(dir != null && BuildConfig.DEBUG)
         val (a, store) = setup(); tracker(a, store, "Trends")
-        draw(a, 1080, 6200, "0.32-trends-protein-markers-DEMO.png")
+        draw(a, 1080, 6200, "0.33-trends-protein-markers-DEMO.png")
+        tracker(a, store, "Doctor report")
+        draw(a, 1080, 3200, "0.33-doctor-report-DEMO.png")
     }
     @Test fun pdfProteinSection() {
-        assumeTrue(dir != null)
+        assumeTrue(dir != null && BuildConfig.DEBUG)
         val (a, store) = setup(); val (from, to) = ReportLogic.rangeFor(7)
         val report = ReportLogic.build(store.name(), store.medications(), store.entries(), store.motorCheckIns(), from, to, dailyLogs = store.dailyLogs())
         val pages = mutableListOf<Bitmap>()
@@ -99,7 +102,25 @@ class ProteinScreenshotTest {
             var cur: Bitmap? = null
             override fun start(number: Int): Canvas { val b = Bitmap.createBitmap(1224, 1584, Bitmap.Config.ARGB_8888); cur = b; pages.add(b); return Canvas(b).apply { drawColor(Color.WHITE); scale(2f, 2f) } }
             override fun finish() {}
-        }, "0.32", zone)
-        pages.forEachIndexed { i, b -> save(b, "0.32-doctor-report-page${i + 1}-DEMO.png") }
+        }, "0.33", zone)
+        pages.forEachIndexed { i, b -> save(b, "0.33-doctor-report-page${i + 1}-DEMO.png") }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w768dp-h900dp-xxhdpi", packageName = "com.hareskhan.parkinsonvoicepoc.preview")
+    fun homeUnfoldedColumn() {
+        assumeTrue(dir != null && BuildConfig.DEBUG)
+        val (a, store) = setup(); tracker(a, store, "Home")
+        draw(a, 1768, 2208, "0.33-home-unfolded-column-DEMO.png")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w411dp-h2400dp-xxhdpi", packageName = "com.hareskhan.parkinsonvoicepoc.preview", fontScale = 1.3f)
+    fun homeLargeFont() {
+        assumeTrue(dir != null && BuildConfig.DEBUG)
+        val (a, store) = setup(); tracker(a, store, "Home")
+        draw(a, 1080, 6200, "0.33-home-large-font-DEMO.png")
+        tracker(a, store, "Trends")
+        draw(a, 1080, 7000, "0.33-trends-large-font-DEMO.png")
     }
 }

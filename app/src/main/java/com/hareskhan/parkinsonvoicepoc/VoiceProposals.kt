@@ -20,6 +20,7 @@ object VoiceProposals {
     fun confirm(a: Activity, after: () -> Unit) {
         val p = pending ?: return
         if (p.optString("state") !in MotorLogic.states) return
+        if (TapGate.loggingBlocked()) return
         pending = null
         MotorSave.save(a, JSONObject(p.toString()).apply { remove("confidence") }, after)
     }

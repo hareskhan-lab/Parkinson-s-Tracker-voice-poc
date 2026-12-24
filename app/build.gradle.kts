@@ -13,8 +13,8 @@ android {
         buildConfigField("String", "RUSH_CLIENT_ID", "\"$rushClientId\"")
         minSdk = 26
         targetSdk = 35
-        versionCode = 32
-        versionName = "0.32"
+        versionCode = 33
+        versionName = "0.33"
         manifestPlaceholders["migrationExported"] = "false"
         // Optional, CI-only: ABI_FILTERS=arm64-v8a keeps the APK small for modern phones. Unset = all ABIs (unchanged).
         System.getenv("ABI_FILTERS")?.takeIf { it.isNotBlank() }?.let { abis -> ndk { abiFilters += abis.split(",").map { it.trim() } } }

@@ -29,15 +29,17 @@ class DoseAlertActivity : Activity() {
         val key = intent.getStringExtra("key").orEmpty(); val profile = intent.getStringExtra("profile").orEmpty()
         val store = EntryStore.shared(this); val p = store.medications().find { it.optString("id") == profile }
         val name = p?.optString("medication_name") ?: "Medication"
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Look.bg); setPadding(Look.dp(this@DoseAlertActivity, 24), Look.dp(this@DoseAlertActivity, 48), Look.dp(this@DoseAlertActivity, 24), Look.dp(this@DoseAlertActivity, 32)) }
+        val pad = Look.pagePad(this)
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(Look.bg); setPadding(pad, Look.dp(this@DoseAlertActivity, 48), pad, Look.dp(this@DoseAlertActivity, 32)) }
         body.addView(Look.label(this, if (key.startsWith("late:")) "RUNNING LATE" else "TIME FOR", 14f, if (key.startsWith("late:")) Look.off else Look.muted, true).apply { letterSpacing = .16f })
         body.addView(Look.label(this, name, 40f, bold = true))
         body.addView(Look.label(this, p?.optString("strength").orEmpty() + "  ·  " + MotorLogic.countdown(System.currentTimeMillis(), intent.getLongExtra("at", System.currentTimeMillis())), 18f, Look.muted))
         MotorLogic.amantadineWarning(name, LocalTime.now())?.let { body.addView(Look.label(this, it, 16f, Look.dysk).apply { setPadding(0, Look.dp(this@DoseAlertActivity, 12), 0, 0) }) }
         body.addView(Look.button(this, "Taken", Look.on, 160, 34f) {
-            if (busy || p == null) return@button; busy = true
+            if (busy || p == null || !TapGate.allowLog("alert-taken")) return@button; busy = true
             try {
                 val saved = store.recordTaken(profile, intent.getStringExtra("scheduled").orEmpty())
+                TapGate.lockLogging()
                 getSystemService(NotificationManager::class.java).cancel(key, 1)
                 ReminderEngine.notifyTakenUndo(this, saved)
                 Toast.makeText(this, "$name logged. Undo available for 10 min.", Toast.LENGTH_LONG).show()
@@ -51,9 +53,9 @@ class DoseAlertActivity : Activity() {
         for (m in MotorLogic.smartSnooze(now, nextFixed).take(3)) row.addView(Look.button(this, "+$m min", Look.panel, 80, 20f) {
             try { ReminderEngine.snoozeUntil(this, key, intent.getLongExtra("at", 0), System.currentTimeMillis() + m * 60_000L); finish() }
             catch (e: Exception) { Toast.makeText(this, e.message, Toast.LENGTH_LONG).show() }
-        }.apply { layoutParams = LinearLayout.LayoutParams(0, Look.dp(this@DoseAlertActivity, 80), 1f).apply { marginEnd = Look.dp(this@DoseAlertActivity, 8); topMargin = Look.dp(this@DoseAlertActivity, 16) } })
+        }.apply { contentDescription = "Snooze $m minutes"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = Look.dp(this@DoseAlertActivity, 8); topMargin = Look.dp(this@DoseAlertActivity, 16) } })
         body.addView(row)
-        body.addView(Look.button(this, "Dismiss", Look.panel) { getSystemService(NotificationManager::class.java).cancel(key, 1); finish() })
+        body.addView(Look.button(this, "Dismiss", Look.panel) { getSystemService(NotificationManager::class.java).cancel(key, 1); finish() }.apply { contentDescription = "Dismiss dose alert" })
         setContentView(body)
     }
 }

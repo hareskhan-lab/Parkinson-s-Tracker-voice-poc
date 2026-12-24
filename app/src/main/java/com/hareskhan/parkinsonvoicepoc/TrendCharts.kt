@@ -104,6 +104,11 @@ object TrendCharts {
 
 /** A View that delegates drawing to a lambda; used for the hand-built Trends charts. */
 class ChartView(c: Context, private val describe: String, private val draw: (Canvas, RectF) -> Unit) : View(c) {
-    init { contentDescription = describe; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
+    init {
+        contentDescription = describe
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        isFocusable = true
+        isClickable = false
+    }
     override fun onDraw(canvas: Canvas) { draw(canvas, RectF(paddingLeft.toFloat(), paddingTop.toFloat(), (width - paddingRight).toFloat(), (height - paddingBottom).toFloat())) }
 }
