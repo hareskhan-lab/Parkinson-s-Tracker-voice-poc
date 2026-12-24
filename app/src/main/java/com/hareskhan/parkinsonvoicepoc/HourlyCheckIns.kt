@@ -72,15 +72,20 @@ class FeelingCheckInActivity:Activity(){
     private var saving=false
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
-        val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(24,16,24,16)}
-        body.addView(TextView(this).apply{text="How are you feeling?";textSize=25f})
-        body.addView(TextView(this).apply{text="Tap a level to save it now. +10 = my best · 0 = neutral · −10 = worst OFF.";textSize=16f})
+        window.statusBarColor=Look.bg; window.navigationBarColor=Look.bg
+        val pad=Look.pagePad(this)
+        val body=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(pad,Look.dp(this@FeelingCheckInActivity,24),pad,Look.dp(this@FeelingCheckInActivity,28));setBackgroundColor(Look.bg)}
+        body.addView(Look.label(this,"How are you feeling?",28f,bold=true))
+        body.addView(Look.label(this,"Tap a level to save it now. +10 = my best · 0 = neutral · −10 = worst OFF.",17f,Look.muted).apply{setPadding(0,Look.dp(this@FeelingCheckInActivity,8),0,Look.dp(this@FeelingCheckInActivity,8))})
         body.addView(FeelingScale(this){save(it)},LinearLayout.LayoutParams(-1,(360*resources.displayMetrics.density).toInt()))
-        body.addView(Button(this).apply{text="Choose exact score";isAllCaps=false;setOnClickListener{val n=NumberPicker(this@FeelingCheckInActivity).apply{minValue=0;maxValue=20;value=10;displayedValues=(-10..10).map{RhythmLogic.signed(it)}.toTypedArray();descendantFocusability=ViewGroup.FOCUS_BLOCK_DESCENDANTS};AlertDialog.Builder(this@FeelingCheckInActivity).setTitle("Feeling score").setView(n).setPositiveButton("Record"){_,_->save((n.value-10)*10)}.setNegativeButton("Cancel",null).show()}})
-        body.addView(Button(this).apply{text="Skip this check-in";isAllCaps=false;setOnClickListener{finish()}})
-        setContentView(ScrollView(this).apply{addView(body)})
+        body.addView(Look.button(this,"Choose exact score",Look.panel,Look.TAP,19f){
+            val n=NumberPicker(this@FeelingCheckInActivity).apply{minValue=0;maxValue=20;value=10;displayedValues=(-10..10).map{RhythmLogic.signed(it)}.toTypedArray();descendantFocusability=ViewGroup.FOCUS_BLOCK_DESCENDANTS}
+            AlertDialog.Builder(this@FeelingCheckInActivity).setTitle("Feeling score").setView(n).setPositiveButton("Record"){_,_->save((n.value-10)*10)}.setNegativeButton("Cancel",null).show()
+        }.apply{contentDescription="Choose exact score"})
+        body.addView(Look.button(this,"Skip this check-in",Look.panel,Look.TAP,19f){finish()}.apply{contentDescription="Skip this check-in. Nothing is saved."})
+        setContentView(ScrollView(this).apply{setBackgroundColor(Look.bg);isFillViewport=true;addView(body)})
     }
-    private fun save(score:Int){if(saving)return;saving=true;try{EntryStore.shared(this).saveRhythm(JSONObject().put("score",score).put("at_ms",System.currentTimeMillis()));Toast.makeText(this,"Recorded ${RhythmLogic.displayScore(score)}",Toast.LENGTH_SHORT).show();finish()}catch(_:Exception){saving=false;AlertDialog.Builder(this).setMessage("Could not save your check-in. Please try again.").setPositiveButton("OK",null).show()}}
+    private fun save(score:Int){if(saving||!TapGate.allowLog("feeling-save"))return;saving=true;try{EntryStore.shared(this).saveRhythm(JSONObject().put("score",score).put("at_ms",System.currentTimeMillis()));TapGate.lockLogging();Toast.makeText(this,"Recorded ${RhythmLogic.displayScore(score)}",Toast.LENGTH_SHORT).show();finish()}catch(_:Exception){saving=false;AlertDialog.Builder(this).setMessage("Could not save your check-in. Please try again.").setPositiveButton("OK",null).show()}}
 }
 class FeelingScale(c:Context,private val save:(Int)->Unit):View(c){
     private val p=Paint(Paint.ANTI_ALIAS_FLAG);private var selected:Int?=null;private var touching=false
@@ -90,6 +95,6 @@ class FeelingScale(c:Context,private val save:(Int)->Unit):View(c){
         for(s in 100 downTo -100 step 20){val y=40+(100-s)/200f*(height-80);c.drawText(RhythmLogic.displayScore(s),16f,y+8,p);p.strokeWidth=2f;c.drawLine(x-24,y,x+24,y,p)}
         selected?.let{s->val y=40+(100-s)/200f*(height-80);p.color=Color.WHITE;c.drawCircle(x,y,19f,p)}
     }
-    override fun onTouchEvent(e:MotionEvent):Boolean{when(e.actionMasked){MotionEvent.ACTION_DOWN->{touching=true;parent?.requestDisallowInterceptTouchEvent(true);selected=score(e.y);invalidate();return true};MotionEvent.ACTION_POINTER_DOWN->{touching=false;selected=null;invalidate();return true};MotionEvent.ACTION_MOVE->{if(!touching)return true;parent?.requestDisallowInterceptTouchEvent(true);selected=score(e.y);invalidate();return true};MotionEvent.ACTION_UP->{parent?.requestDisallowInterceptTouchEvent(false);if(!touching)return true;touching=false;val s=score(e.y);performClick();save(s);return true};MotionEvent.ACTION_CANCEL->{touching=false;parent?.requestDisallowInterceptTouchEvent(false);selected=null;invalidate();return true}};return true}
+    override fun onTouchEvent(e:MotionEvent):Boolean{when(e.actionMasked){MotionEvent.ACTION_DOWN->{touching=true;parent?.requestDisallowInterceptTouchEvent(true);selected=score(e.y);invalidate();return true};MotionEvent.ACTION_POINTER_DOWN->{touching=false;selected=null;invalidate();return true};MotionEvent.ACTION_MOVE->{if(!touching)return true;parent?.requestDisallowInterceptTouchEvent(true);selected=score(e.y);invalidate();return true};MotionEvent.ACTION_UP->{parent?.requestDisallowInterceptTouchEvent(false);if(!touching)return true;touching=false;val s=score(e.y);Look.haptic(this);performClick();save(s);return true};MotionEvent.ACTION_CANCEL->{touching=false;parent?.requestDisallowInterceptTouchEvent(false);selected=null;invalidate();return true}};return true}
     override fun performClick():Boolean{super.performClick();return true}
 }

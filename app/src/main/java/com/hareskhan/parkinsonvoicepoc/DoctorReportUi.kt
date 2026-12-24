@@ -56,21 +56,30 @@ class DoctorReportUi(private val a: Activity, private val store: EntryStore, pri
         body.addView(Look.label(a, "Doctor visit report", 24f, bold = true))
         body.addView(Look.label(a, "A one-page-style summary for your neurologist, plus your raw logs as a spreadsheet file.", 16f, Look.muted).apply { setPadding(0, dp(4), 0, dp(4)) })
         body.addView(Look.label(a, "PERIOD", 12f, Look.muted, true).apply { letterSpacing = .14f; setPadding(0, dp(18), 0, 0) })
-        val row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
+        val stacked = a.resources.configuration.fontScale >= 1.3f
+        val row = LinearLayout(a).apply { orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL }
         for ((i, d) in listOf(7, 30, 90).withIndex()) row.addView(Look.button(a, "$d days", if (d == days) Look.accent else Look.panel, Look.TAP, 19f) { days = d; refresh() }.apply { contentDescription = "Last $d days" + if (d == days) ", selected" else "" },
-            LinearLayout.LayoutParams(0, dp(Look.TAP), 1f).apply { topMargin = dp(10); if (i < 2) marginEnd = dp(10) })
+            if (stacked) LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
+            else LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(10); if (i < 2) marginEnd = dp(10) })
         body.addView(row)
         val (from, to) = ReportLogic.rangeFor(days)
         val report = ReportLogic.build(store.name(), store.medications(), store.entries(), store.motorCheckIns(), from, to, dailyLogs = store.dailyLogs())
         val f = DateTimeFormatter.ofPattern("MMM d")
         val card = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; background = Look.shape(a, Look.panel, 22); setPadding(dp(18), dp(16), dp(18), dp(16)) }
-        card.addView(Look.label(a, from.format(f) + " – " + to.format(f), 20f, bold = true))
-        card.addView(Look.label(a, "${report.checkIns} check-ins · ${report.offEpisodes} OFF episodes · ${report.notes.size} notes" +
-            (report.wearingOff.takeIf { it.isNotEmpty() }?.let { "\nDose → wearing off: average " + TrendsLogic.hm(it.average().toLong()) } ?: ""), 16f, Look.muted).apply { setPadding(0, dp(6), 0, 0) })
+        val range = from.format(f) + " – " + to.format(f)
+        val summary = "${report.checkIns} check-ins · ${report.offEpisodes} OFF episodes · ${report.notes.size} notes" +
+            (report.wearingOff.takeIf { it.isNotEmpty() }?.let { "\nDose → wearing off: average " + TrendsLogic.hm(it.average().toLong()) } ?: "")
+        card.addView(Look.label(a, range, 20f, bold = true))
+        card.addView(Look.label(a, summary, 16f, Look.muted).apply { setPadding(0, dp(6), 0, 0) })
+        card.contentDescription = "Report for $range. $summary"
+        card.importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
         body.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
-        body.addView(Look.button(a, "Share PDF report", Look.accent, 88, 22f) { share(from, to, pdf = true, csv = false) })
-        body.addView(Look.button(a, "Share CSV of all logs", Look.panel, 80, 20f) { share(from, to, pdf = false, csv = true) })
-        body.addView(Look.button(a, "Share both", Look.panel, 80, 20f) { share(from, to, pdf = true, csv = true) })
+        body.addView(Look.button(a, "Share PDF report", Look.accent, 88, 22f) { share(from, to, pdf = true, csv = false) }
+            .apply { contentDescription = "Share PDF report for the last $days days" })
+        body.addView(Look.button(a, "Share CSV of all logs", Look.panel, 80, 20f) { share(from, to, pdf = false, csv = true) }
+            .apply { contentDescription = "Share CSV of all logs for the last $days days" })
+        body.addView(Look.button(a, "Share both", Look.panel, 80, 20f) { share(from, to, pdf = true, csv = true) }
+            .apply { contentDescription = "Share both PDF and CSV for the last $days days" })
         body.addView(Look.label(a, "Everything is made on this phone. Nothing is uploaded unless you pick where to send it, such as email or MyChart messages. Exported files are cleared next time you export.", 14f, Look.muted).apply { setPadding(0, dp(16), 0, 0) })
     }
 

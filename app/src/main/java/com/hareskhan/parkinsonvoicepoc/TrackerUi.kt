@@ -5,7 +5,6 @@ import android.app.AlertDialog
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
@@ -27,7 +26,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     private val white=Color.rgb(245,246,247)
     private val muted=Color.rgb(157,163,170)
     private val blue=Color.rgb(67,129,242)
-    val status=label("Ready when you are",12f,muted)
+    val status=label("Ready when you are",14f,muted)
     private lateinit var body:LinearLayout
     private val rhythm=RhythmUi(a,store)
     val motor=MotorHome(a,store,{render()},{if(active())stop()else homeTalk()},{active()})
@@ -36,41 +35,71 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     private var stopAssistant:Button?=null
     private var transcript:TextView?=null
     private var transcriptScroll:ScrollView?=null
-    init { a.window.statusBarColor=bg; a.window.navigationBarColor=bg; a.window.decorView.systemUiVisibility=0; render() }
+    private var announcedProposal:String?=null
+    init {
+        a.window.statusBarColor=bg; a.window.navigationBarColor=bg; a.window.decorView.systemUiVisibility=0
+        status.accessibilityLiveRegion=View.ACCESSIBILITY_LIVE_REGION_POLITE
+        render()
+    }
     private fun dp(n:Int)=(n*a.resources.displayMetrics.density).toInt()
-    private fun shape(color:Int)=GradientDrawable().apply { setColor(color);cornerRadius=dp(8).toFloat() }
+    private fun pad()=Look.pagePad(a)
+    private fun shape(color:Int)=Look.pressable(a,color,12)
+    private fun haptic(v:View){Look.haptic(v)}
     private fun label(value:String,size:Float=16f,color:Int=white,bold:Boolean=false)=TextView(a).apply {
         text=value;textSize=size;setTextColor(color);typeface=Typeface.create("sans-serif",if(bold)Typeface.BOLD else Typeface.NORMAL);setLineSpacing(dp(3).toFloat(),1f)
     }
     private fun gap(n:Int=16){body.addView(Space(a),LinearLayout.LayoutParams(1,dp(n)))}
-    private fun rule(parent:LinearLayout=body){parent.addView(View(a).apply {setBackgroundColor(Color.rgb(48,51,55))},LinearLayout.LayoutParams(-1,dp(1)))}
+    private fun rule(parent:LinearLayout=body){parent.addView(View(a).apply {setBackgroundColor(Color.rgb(48,51,55)); importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO},LinearLayout.LayoutParams(-1,dp(1)))}
     private fun action(title:String,primary:Boolean=false,fn:()->Unit)=Button(a).apply {
-        text=title;isAllCaps=false;textSize=17f;setTextColor(white);minimumHeight=dp(56);background=shape(if(primary)blue else panel)
-        setPadding(dp(14),dp(10),dp(14),dp(10));setOnClickListener{fn()};layoutParams=LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)}
+        text=title;isAllCaps=false;textSize=18f;setTextColor(if(primary)Look.ink(blue) else white);minimumHeight=dp(64);minHeight=dp(64);background=shape(if(primary)blue else panel)
+        setPadding(dp(14),dp(12),dp(14),dp(12));contentDescription=title;maxLines=4
+        var lastTap=0L
+        setOnClickListener{v->
+            val now=System.currentTimeMillis(); if(!TremorGuard.accept(lastTap,now)) return@setOnClickListener; lastTap=now
+            haptic(v); fn()
+        }
+        layoutParams=LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)}
     }
     private fun section(title:String){gap(26);body.addView(label(title.uppercase(),12f,muted,true).apply{letterSpacing=.14f});gap(8)}
     private fun row(title:String,subtitle:String,fn:()->Unit){
-        val row=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(18),0,dp(18));minimumHeight=dp(80)}
+        val row=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL;setPadding(0,dp(18),0,dp(18));minimumHeight=dp(80);background=Look.pressable(a,bg,12)}
         val lines=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL}
         lines.addView(label(title,20f,bold=true));if(subtitle.isNotBlank())lines.addView(label(subtitle,15f,muted))
         row.addView(MenuIcon(a,title),LinearLayout.LayoutParams(dp(27),dp(27)).apply{marginEnd=dp(20)})
-        row.addView(lines,LinearLayout.LayoutParams(0,-2,1f));row.addView(label("›",30f,muted).apply{setPadding(dp(16),0,dp(4),0)})
-        row.isFocusable=true;row.contentDescription="$title. $subtitle";row.setOnClickListener{fn()};body.addView(row);rule()
+        row.addView(lines,LinearLayout.LayoutParams(0,-2,1f));row.addView(label("›",30f,muted).apply{setPadding(dp(16),0,dp(4),0); importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO})
+        row.isFocusable=true;row.isClickable=true;row.contentDescription="$title. $subtitle"
+        var lastTap=0L
+        row.setOnClickListener{v->
+            val now=System.currentTimeMillis(); if(!TremorGuard.accept(lastTap,now)) return@setOnClickListener; lastTap=now
+            haptic(v); fn()
+        }
+        body.addView(row);rule()
     }
     fun render(){
         transcript=null;transcriptScroll=null;startAssistant=null;stopAssistant=null
         val root=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(bg)}
         root.setOnApplyWindowInsetsListener{v,i->v.setPadding(i.systemWindowInsetLeft,i.systemWindowInsetTop,i.systemWindowInsetRight,i.systemWindowInsetBottom);i}
-        val header=LinearLayout(a).apply{gravity=Gravity.CENTER_VERTICAL;setPadding(dp(24),dp(16),dp(20),dp(12))}
-        if(screen!="Home")header.addView(action("‹"){goHome()}.apply{contentDescription="Back to Home";textSize=30f;layoutParams=LinearLayout.LayoutParams(dp(48),dp(52)).apply{marginEnd=dp(10)}})
+        val side=pad()
+        val largeType=a.resources.configuration.fontScale>=1.3f
+        val header=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(side,dp(16),side,dp(12))}
+        val top=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+        if(screen!="Home")top.addView(action("‹"){goHome()}.apply{contentDescription="Back to Home";textSize=30f;layoutParams=LinearLayout.LayoutParams(dp(64),-2).apply{marginEnd=dp(10); topMargin=0}})
         val titles=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL}
-        titles.addView(label(if(screen=="Home")"Parkinson’s"else screen,25f,bold=true))
-        titles.addView(label(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),14f,muted))
-        header.addView(titles,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(action("Settings"){settings()}.apply{textSize=13f;layoutParams=LinearLayout.LayoutParams(dp(90),dp(52))})
+        titles.addView(label(if(screen=="Home")"Parkinson’s"else screen,if(largeType)22f else 25f,bold=true).apply{maxLines=2})
+        titles.addView(label(LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d")),14f,muted).apply{maxLines=2})
+        if(largeType){
+            top.addView(Space(a),LinearLayout.LayoutParams(0,1,1f))
+            top.addView(action("Settings"){settings()}.apply{textSize=16f;contentDescription="Settings";layoutParams=LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(8); topMargin=0}; minWidth=dp(96); minimumWidth=dp(96)})
+            header.addView(top,LinearLayout.LayoutParams(-1,-2))
+            header.addView(titles,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(8)})
+        }else{
+            top.addView(titles,LinearLayout.LayoutParams(0,-2,1f))
+            top.addView(action("Settings"){settings()}.apply{textSize=16f;contentDescription="Settings";layoutParams=LinearLayout.LayoutParams(-2,-2).apply{marginStart=dp(8); topMargin=0}; minWidth=dp(96); minimumWidth=dp(96)})
+            header.addView(top,LinearLayout.LayoutParams(-1,-2))
+        }
         root.addView(header)
-        (status.parent as? ViewGroup)?.removeView(status);status.setPadding(dp(24),0,dp(24),dp(10));root.addView(status)
-        body=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(8),dp(24),dp(28))}
+        (status.parent as? ViewGroup)?.removeView(status);status.setPadding(side,0,side,dp(10));root.addView(status)
+        body=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding(side,dp(8),side,dp(28))}
         root.addView(ScrollView(a).apply{isFillViewport=true;addView(body)},LinearLayout.LayoutParams(-1,0,1f))
         when(screen){
             "Home"->home()
@@ -100,32 +129,57 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
     private fun open(target:String){screen=target;render()}
     fun updateAssistantControls(){
         val running=active()
-        startAssistant?.apply{isEnabled=!running;alpha=if(running).35f else 1f}
-        stopAssistant?.apply{isEnabled=running;alpha=if(running)1f else .35f}
+        startAssistant?.apply{
+            isEnabled=!running;alpha=if(running).35f else 1f
+            contentDescription=if(running)"Start assistant, unavailable while listening" else "Start assistant"
+        }
+        stopAssistant?.apply{
+            isEnabled=running;alpha=if(running)1f else .35f
+            contentDescription=if(running)"Stop assistant" else "Stop assistant, unavailable"
+        }
     }
     private fun assistantControls(){
-        val controls=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;setPadding(0,0,0,dp(12))}
+        val stacked=a.resources.configuration.fontScale>=1.3f
+        val controls=LinearLayout(a).apply{orientation=if(stacked)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL;setPadding(0,0,0,dp(12))}
         fun button(start:Boolean)=Button(a).apply{
-            text=if(start)"Start assistant"else"Stop assistant";isAllCaps=false;textSize=15f;setTextColor(white)
-            contentDescription=text;minimumHeight=dp(88);background=shape(panel);gravity=Gravity.CENTER
-            setPadding(dp(8),dp(10),dp(8),dp(10));compoundDrawablePadding=dp(6)
+            text=if(start)"Start assistant"else"Stop assistant";isAllCaps=false;textSize=16f;setTextColor(white)
+            contentDescription=text;minimumHeight=dp(88);minHeight=dp(88);background=shape(panel);gravity=Gravity.CENTER
+            setPadding(dp(8),dp(12),dp(8),dp(12));compoundDrawablePadding=dp(6);maxLines=3
             setCompoundDrawablesWithIntrinsicBounds(null,AssistantControlIcon(start,dp(32)),null,null)
-            setOnClickListener{if(start){if(!active())homeTalk()}else if(active())stop();updateAssistantControls()}
+            var lastTap=0L
+            setOnClickListener{v->
+                val now=System.currentTimeMillis(); if(!TremorGuard.accept(lastTap,now)) return@setOnClickListener; lastTap=now
+                haptic(v)
+                if(start){if(!active())homeTalk()}else if(active())stop();updateAssistantControls()
+            }
         }
         startAssistant=button(true);stopAssistant=button(false)
-        controls.addView(startAssistant,LinearLayout.LayoutParams(0,-2,1f).apply{marginEnd=dp(6)})
-        controls.addView(stopAssistant,LinearLayout.LayoutParams(0,-2,1f).apply{marginStart=dp(6)})
+        if(stacked){
+            controls.addView(startAssistant,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(8)})
+            controls.addView(stopAssistant,LinearLayout.LayoutParams(-1,-2))
+        }else{
+            controls.addView(startAssistant,LinearLayout.LayoutParams(0,-2,1f).apply{marginEnd=dp(6)})
+            controls.addView(stopAssistant,LinearLayout.LayoutParams(0,-2,1f).apply{marginStart=dp(6)})
+        }
         body.addView(controls);updateAssistantControls()
     }
     /** One tap: builds the 7-day doctor report on this phone and opens the share sheet. Large targets for tremor. */
     private fun weeklySummary(){
         val line=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL}
         val (from,to)=ReportLogic.rangeFor(7)
-        line.addView(Look.button(a,"Weekly summary (7 days)\nShare PDF with your doctor",Look.accent,88,19f){shareReport(a,store,from,to,pdf=true,csv=false)}
-            .apply{contentDescription="Weekly summary, last 7 days. Makes the doctor report PDF and opens share.";layoutParams=LinearLayout.LayoutParams(0,dp(88),2f).apply{marginEnd=dp(10)}})
-        line.addView(Look.button(a,"CSV",Look.panel,88,19f){shareReport(a,store,from,to,pdf=false,csv=true)}
-            .apply{contentDescription="Weekly CSV of all logs, last 7 days.";layoutParams=LinearLayout.LayoutParams(0,dp(88),1f)})
-        body.addView(line)
+        val stacked=a.resources.configuration.fontScale>=1.3f
+        if(stacked){
+            body.addView(Look.button(a,"Weekly summary (7 days)\nShare PDF with your doctor",Look.accent,88,19f){shareReport(a,store,from,to,pdf=true,csv=false)}
+                .apply{contentDescription="Weekly summary, last 7 days. Makes the doctor report PDF and opens share."})
+            body.addView(Look.button(a,"Weekly CSV",Look.panel,72,19f){shareReport(a,store,from,to,pdf=false,csv=true)}
+                .apply{contentDescription="Weekly CSV of all logs, last 7 days."})
+        }else{
+            line.addView(Look.button(a,"Weekly summary (7 days)\nShare PDF with your doctor",Look.accent,88,19f){shareReport(a,store,from,to,pdf=true,csv=false)}
+                .apply{contentDescription="Weekly summary, last 7 days. Makes the doctor report PDF and opens share.";layoutParams=LinearLayout.LayoutParams(0,-2,2f).apply{marginEnd=dp(10); topMargin=dp(12)}})
+            line.addView(Look.button(a,"CSV",Look.panel,88,19f){shareReport(a,store,from,to,pdf=false,csv=true)}
+                .apply{contentDescription="Weekly CSV of all logs, last 7 days.";layoutParams=LinearLayout.LayoutParams(0,-2,1f).apply{topMargin=dp(12)}})
+            body.addView(line)
+        }
     }
     private fun home(){
         assistantControls()
@@ -136,7 +190,7 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         body.addView(label("YOUR DAILY RHYTHM",12f,muted,true).apply{letterSpacing=.14f})
         val doses=entries.filter{it.optString("kind")=="medication"}.mapNotNull{e->DailyLogic.actualTime(e)?.takeIf{it<=System.currentTimeMillis() && RhythmLogic.onDay(it,day)}?.let{it to e}}
         val today=feelings.filter{RhythmLogic.onDay(it.getLong("at_ms"),day)}
-        body.addView(RhythmGraph(a,day,today,doses,recording=false),LinearLayout.LayoutParams(-1,dp(220)))
+        body.addView(RhythmGraph(a,day,today,doses,recording=false).apply{minimumHeight=dp(220)},LinearLayout.LayoutParams(-1,dp(if(a.resources.configuration.screenWidthDp>=600) 260 else 220)))
         gap(12);motor.render(body);gap(12)
         VoiceProposals.pending?.let{proposalCard(it)}
         val latest=today.lastOrNull()
@@ -263,16 +317,24 @@ class TrackerUi(private val a: Activity, private val store: EntryStore,
         card.addView(Look.label(a,"CONFIRM WHAT I HEARD",12f,Look.accent,true).apply{letterSpacing=.14f})
         val sure=p.optString("state") in MotorLogic.states && p.optString("confidence","high")!="low"
         if(sure){
-            card.addView(Look.label(a,MotorLogic.summary(p),24f,bold=true))
-            if(p.optString("note").isNotBlank())card.addView(Look.label(a,"“"+p.optString("note")+"”",16f,muted))
-            card.addView(Look.button(a,"Save",Look.on,80,22f){VoiceProposals.confirm(a){render()}})
-            card.addView(Look.button(a,"Change details"){VoiceProposals.pending=null;MotorCheckInActivity.open(a,p);render()})
+            val summary=MotorLogic.summary(p)
+            card.addView(Look.label(a,summary,24f,bold=true).apply{contentDescription="Heard: $summary"})
+            if(p.optString("note").isNotBlank())card.addView(Look.label(a,"“"+p.optString("note")+"”",16f,muted).apply{contentDescription="Note: "+p.optString("note")})
+            card.addView(Look.button(a,"Save this check-in",Look.on,80,22f){VoiceProposals.confirm(a){render()}}
+                .apply{contentDescription="Save this check-in. $summary"})
+            card.addView(Look.button(a,"Change details"){VoiceProposals.pending=null;MotorCheckInActivity.open(a,p);render()}
+                .apply{contentDescription="Change details before saving"})
         }else{
-            card.addView(Look.label(a,"I wasn’t sure. Tap how you are moving:",19f))
-            for((k,l) in MotorLogic.states)card.addView(Look.button(a,l,Look.stateColor(k),72,21f){p.put("state",k).put("confidence","high");VoiceProposals.pending=p;render()})
+            card.addView(Look.label(a,"I wasn’t sure. Tap how you are moving:",19f).apply{contentDescription="I wasn’t sure. Tap how you are moving."})
+            for((k,l) in MotorLogic.states)card.addView(Look.button(a,l,Look.stateColor(k),72,21f){p.put("state",k).put("confidence","high");VoiceProposals.pending=p;render()}
+                .apply{contentDescription="$l. Use this as how you are moving."})
         }
-        card.addView(Look.button(a,"Cancel"){VoiceProposals.pending=null;render()})
+        card.addView(Look.button(a,"Not now"){VoiceProposals.pending=null;render()}.apply{contentDescription="Not now. Discard what I heard."})
+        card.contentDescription=if(sure)"Confirm what I heard. "+MotorLogic.summary(p) else "Confirm what I heard. I wasn’t sure. Tap a choice."
+        card.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_YES
         body.addView(card,LinearLayout.LayoutParams(-1,-2).apply{topMargin=dp(12)})
+        val stamp=p.toString()
+        if(announcedProposal!=stamp){announcedProposal=stamp;card.announceForAccessibility(card.contentDescription)}
     }
     fun error(message:String?){AlertDialog.Builder(a).setTitle("Please review").setMessage(message?:"The action could not be completed. Your records are kept.").setPositiveButton("OK",null).show()}
 }
